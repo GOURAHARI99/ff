@@ -3,6 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 const RUNTIME_CFG_KEY = "wipeout-supabase-runtime";
 export const STORAGE_BUCKET = "wipeout-assets";
 
+// Public project URL & anon key fallback when .env is not injected by the host
+export const DEFAULT_SUPABASE_URL = "https://qyppirlsymeuwbgnajlc.supabase.co";
+export const DEFAULT_SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF5cHBpcmxzeW1ldXdiZ25hamxjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTI3MzcsImV4cCI6MjExMTQyODczN30.HLu3h5JpvZrm0AukgN2q7HEeMNHptu3xHYDPUeZxcII";
+
 let cachedClient = null;
 let cachedSignature = "";
 
@@ -17,13 +22,26 @@ export function getSupabaseConfig() {
     runtime = null;
   }
 
-  const url = isValidUrl(envUrl) ? envUrl : isValidUrl(runtime?.url) ? runtime.url.trim() : "";
-  const anonKey = isValidKey(envKey) ? envKey : isValidKey(runtime?.anonKey) ? runtime.anonKey.trim() : "";
+  const url = isValidUrl(envUrl)
+    ? envUrl
+    : isValidUrl(runtime?.url)
+      ? runtime.url.trim()
+      : DEFAULT_SUPABASE_URL;
+  const anonKey = isValidKey(envKey)
+    ? envKey
+    : isValidKey(runtime?.anonKey)
+      ? runtime.anonKey.trim()
+      : DEFAULT_SUPABASE_ANON_KEY;
 
   return {
     url,
     anonKey,
-    source: isValidUrl(envUrl) && isValidKey(envKey) ? "env" : url && anonKey ? "runtime" : "none",
+    source:
+      isValidUrl(envUrl) && isValidKey(envKey)
+        ? "env"
+        : isValidUrl(runtime?.url) && isValidKey(runtime?.anonKey)
+          ? "runtime"
+          : "default",
   };
 }
 

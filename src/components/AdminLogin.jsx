@@ -173,7 +173,7 @@ export default function AdminLogin({ onAuthSuccess, onExit }) {
             </div>
           )}
 
-          <button className="btn-fire" type="submit" disabled={busy || !configured}>
+          <button className="btn-fire" type="submit" disabled={busy}>
             <KeyRound size={16} />
             {busy ? "Authenticating..." : "Sign In via Supabase"}
           </button>
