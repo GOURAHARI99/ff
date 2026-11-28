@@ -150,7 +150,7 @@ export default function App() {
     });
   }
 
-  async function persistSettings(next, immediate = false) {
+  async function persistSettings(next) {
     try {
       latestSettingsRef.current = next;
       writeSettings(next);
@@ -158,18 +158,10 @@ export default function App() {
 
       if (settingsTimerRef.current) {
         clearTimeout(settingsTimerRef.current);
+        settingsTimerRef.current = null;
       }
 
-      if (immediate) {
-        return await flushCloudSettings(next);
-      }
-
-      return await new Promise((resolve) => {
-        settingsTimerRef.current = setTimeout(async () => {
-          const res = await flushCloudSettings(latestSettingsRef.current);
-          resolve(res);
-        }, 320);
-      });
+      return await flushCloudSettings(next);
     } catch {
       setStorageError("Could not save settings. An uploaded image may exceed browser storage limits.");
       return { ok: false, mode: "local", error: "Browser storage error" };
@@ -213,9 +205,10 @@ export default function App() {
     const res = await updateCloudEntry(id, changes);
     if (!res.ok && res.error) {
       setStorageError(`Updated locally, Supabase sync failed: ${res.error}`);
-    } else {
-      setStorageError("");
+      return { ok: false, error: res.error };
     }
+    setStorageError("");
+    return { ok: true, error: "" };
   }
 
   async function handleDeleteEntry(id) {
@@ -235,11 +228,6 @@ export default function App() {
   }
 
   function exitAdmin() {
-    if (settingsTimerRef.current) {
-      clearTimeout(settingsTimerRef.current);
-      settingsTimerRef.current = null;
-      flushCloudSettings(latestSettingsRef.current);
-    }
     setView("public");
     syncFromCloud();
     window.scrollTo({ top: 0, behavior: "smooth" });

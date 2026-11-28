@@ -1,6 +1,5 @@
 const DB_NAME = "wipeout-s2-files";
 const STORE_NAME = "rulebooks";
-const RULEBOOK_KEY = "official-rulebook-pdf";
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -20,11 +19,11 @@ function openDb() {
   });
 }
 
-export async function saveLocalRulebookPdf(file) {
+export async function saveLocalPdf(file, key = "official-rulebook-pdf") {
   const db = await openDb();
   const buffer = await file.arrayBuffer();
   const payload = {
-    name: file.name || "WIPEOUT-Rulebook.pdf",
+    name: file.name || "WIPEOUT-Document.pdf",
     type: file.type || "application/pdf",
     size: file.size || buffer.byteLength,
     updatedAt: new Date().toISOString(),
@@ -33,18 +32,18 @@ export async function saveLocalRulebookPdf(file) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
     const store = tx.objectStore(STORE_NAME);
-    store.put(payload, RULEBOOK_KEY);
+    store.put(payload, key);
     tx.oncomplete = () => resolve(payload);
     tx.onerror = () => reject(tx.error || new Error("Could not save PDF locally"));
   });
 }
 
-export async function loadLocalRulebookPdf() {
+export async function loadLocalPdf(key = "official-rulebook-pdf") {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readonly");
     const store = tx.objectStore(STORE_NAME);
-    const req = store.get(RULEBOOK_KEY);
+    const req = store.get(key);
     req.onsuccess = () => {
       const val = req.result;
       if (!val || !val.buffer) {
@@ -63,15 +62,20 @@ export async function loadLocalRulebookPdf() {
   });
 }
 
-export async function clearLocalRulebookPdf() {
+export async function clearLocalPdf(key = "official-rulebook-pdf") {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
-    tx.objectStore(STORE_NAME).delete(RULEBOOK_KEY);
+    tx.objectStore(STORE_NAME).delete(key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
 }
+
+// Backward-compatible aliases
+export const saveLocalRulebookPdf = (file) => saveLocalPdf(file, "official-rulebook-pdf");
+export const loadLocalRulebookPdf = () => loadLocalPdf("official-rulebook-pdf");
+export const clearLocalRulebookPdf = () => clearLocalPdf("official-rulebook-pdf");
 
 export function formatFileSize(bytes) {
   const n = Number(bytes) || 0;

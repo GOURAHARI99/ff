@@ -1,6 +1,6 @@
 import { getSupabase, uploadAssetToSupabase } from "./lib/supabaseClient";
 
-const SETTINGS_KEY = "wipeout-settings-v4";
+const SETTINGS_KEY = "wipeout-settings-v5";
 const ENTRIES_KEY = "wipeout-entries";
 const SETTINGS_ROW_ID = "season-2";
 
@@ -12,28 +12,12 @@ function initialUpi() {
   return value;
 }
 
-export const DEFAULT_RULES = [
-  {
-    id: "rule-squad",
-    title: "Squad Deployment",
-    text: "Every entry locks one full squad. Submit verified Free Fire UIDs and exact in-game names for your IGL and teammates.",
-  },
-  {
-    id: "rule-pay",
-    title: "Slot Confirmation",
-    text: "Complete the squad entry fee via the organizer QR/UPI and attach a clear payment screenshot before submission.",
-  },
-  {
-    id: "rule-fair",
-    title: "Zero Tolerance Anti-Cheat",
-    text: "Hacks, config edits, teaming, emulators when restricted, or toxic comms lead to instant disqualification without refund.",
-  },
-  {
-    id: "rule-contact",
-    title: "IGL Comms & Room Drop",
-    text: "The IGL must stay active 15 minutes before lobby start for Room ID, password, and match-day updates.",
-  },
-];
+function defaultCountdownTarget() {
+  const d = new Date();
+  d.setDate(d.getDate() + 7);
+  d.setHours(18, 0, 0, 0);
+  return d.toISOString().slice(0, 16);
+}
 
 export const DEFAULT_TICKER = [
   "WIPEOUT",
@@ -45,6 +29,13 @@ export const DEFAULT_TICKER = [
   "POINTS TABLE SYNCED",
 ];
 
+export const DEFAULT_CONTACTS = [
+  { id: "c-1", name: "Coordinator 1", role: "Tournament Head", phone: "+91 90000 00001" },
+  { id: "c-2", name: "Coordinator 2", role: "Room Manager", phone: "+91 90000 00002" },
+  { id: "c-3", name: "Coordinator 3", role: "Payment Support", phone: "+91 90000 00003" },
+  { id: "c-4", name: "Coordinator 4", role: "Match Referee", phone: "+91 90000 00004" },
+];
+
 export function defaultSettings() {
   return {
     heroBrand: "WIPEOUT",
@@ -54,15 +45,11 @@ export function defaultSettings() {
     heroTagline: "",
     brandSubtitle: "FREE FIRE · SEASON 2",
     navCtaText: "Enter Squad",
-    liveBadgeText: "BATTLE ROYALE · BR SQUAD",
-    openBadgeText: "REGISTRATION OPEN",
-    closedBadgeText: "REGISTRATION CLOSED",
-    heroPrimaryCta: "Register Squad",
-    heroRulesCta: "Rule Book PDF",
-    heroBoardCta: "Points Table",
+    countdownEnabled: true,
+    countdownLabel: "TOURNAMENT STARTS IN",
+    countdownDate: defaultCountdownTarget(),
     posterCaption: "BOOYAH OR NOTHING",
-    prizePool: "",
-    matchSchedule: "BERMUDA · PURGATORY · KALAHARI",
+    prizePool: "₹5,000",
     maxSlots: 48,
     posterDataUrl: "",
     showTicker: true,
@@ -74,29 +61,27 @@ export function defaultSettings() {
     squadSize: 4,
     registrationOpen: true,
     closedTitle: "REGISTRATION IS CURRENTLY CLOSED",
-    closedMessage: "The organizer has locked new squad check-ins. Follow the live points table above.",
-    rulesTitle: "RULE BOOK & COMMS",
-    rulesSubtitle:
-      "Read the official tournament PDF rule book directly below before checking in. Updates from Tournament Command appear live.",
-    noticeTitle: "Drop Intel & Room Alerts",
-    notice: "Room ID, password, match time, and official drop alerts land here directly from Tournament Command.",
-    boardTitle: "POINTS TABLE",
-    boardSubtitle: "Booyahs, kills, and total points update live as the organizer scores each match.",
-    showPodium: true,
-    regTitle: "CLAIM YOUR DROP",
-    regSubtitle:
-      "Fill out your squad roster, scan the payment QR, and upload your payment screenshot to confirm your slot.",
-    checklistItems: [
-      "Valid Free Fire UIDs for all players",
-      "Active IGL phone / WhatsApp",
-      "Exact squad entry payment screenshot",
-    ],
-    footerText: "Community Esports Tournament · Free Fire is a trademark of Garena.",
+    closedMessage: "The organizer has paused new squad check-ins.",
+    rulesTitle: "RULE BOOK",
+    // PDF 1: Free Fire Rules & Regulations
     rulebookPdfUrl: "",
     rulebookPdfName: "",
     rulebookPdfSize: 0,
     rulebookUpdatedAt: "",
     rulebookLocalIdb: false,
+    // PDF 2: Points Calculation
+    pointsPdfUrl: "",
+    pointsPdfName: "",
+    pointsPdfSize: 0,
+    pointsPdfUpdatedAt: "",
+    pointsPdfLocalIdb: false,
+    boardTitle: "POINTS TABLE",
+    showPodium: true,
+    regTitle: "CLAIM YOUR DROP",
+    contactTitle: "CONTACT US",
+    contacts: DEFAULT_CONTACTS,
+    footerWatermark: "SWAGAT",
+    footerText: "Community Esports Tournament · Free Fire is a trademark of Garena.",
     labels: {
       teamName: "Squad / Clan Name",
       iglName: "IGL Full Name",
@@ -105,6 +90,8 @@ export function defaultSettings() {
       contact: "IGL WhatsApp / Phone",
       playerUid: "Free Fire UID",
       playerIgn: "In-Game Name",
+      subUid: "Substitute Free Fire UID",
+      subIgn: "Substitute In-Game Name",
     },
     enabled: {
       iglName: true,
@@ -112,9 +99,9 @@ export function defaultSettings() {
       iglIgn: true,
       contact: true,
       roster: true,
+      substitute: true,
     },
     customFields: [],
-    rules: DEFAULT_RULES,
   };
 }
 
@@ -137,15 +124,11 @@ export function normalizeSettings(saved) {
     heroTagline: String(saved.heroTagline ?? base.heroTagline),
     brandSubtitle: String(saved.brandSubtitle ?? base.brandSubtitle),
     navCtaText: String(saved.navCtaText || base.navCtaText),
-    liveBadgeText: String(saved.liveBadgeText || base.liveBadgeText),
-    openBadgeText: String(saved.openBadgeText || base.openBadgeText),
-    closedBadgeText: String(saved.closedBadgeText || base.closedBadgeText),
-    heroPrimaryCta: String(saved.heroPrimaryCta || base.heroPrimaryCta),
-    heroRulesCta: String(saved.heroRulesCta || base.heroRulesCta),
-    heroBoardCta: String(saved.heroBoardCta || base.heroBoardCta),
+    countdownEnabled: saved.countdownEnabled !== false,
+    countdownLabel: String(saved.countdownLabel || base.countdownLabel),
+    countdownDate: String(saved.countdownDate || base.countdownDate),
     posterCaption: String(saved.posterCaption ?? base.posterCaption),
-    prizePool: String(saved.prizePool ?? base.prizePool),
-    matchSchedule: String(saved.matchSchedule ?? base.matchSchedule),
+    prizePool: String(saved.prizePool || base.prizePool),
     maxSlots: clamp(saved.maxSlots ?? base.maxSlots, 4, 200),
     posterDataUrl: typeof saved.posterDataUrl === "string" ? saved.posterDataUrl : "",
     showTicker: saved.showTicker !== false,
@@ -162,29 +145,36 @@ export function normalizeSettings(saved) {
     closedTitle: String(saved.closedTitle || base.closedTitle),
     closedMessage: String(saved.closedMessage ?? base.closedMessage),
     rulesTitle: String(saved.rulesTitle || base.rulesTitle),
-    rulesSubtitle: String(saved.rulesSubtitle ?? base.rulesSubtitle),
-    noticeTitle: String(saved.noticeTitle || base.noticeTitle),
-    notice: String(saved.notice ?? base.notice),
-    boardTitle: String(saved.boardTitle || base.boardTitle),
-    boardSubtitle: String(saved.boardSubtitle ?? base.boardSubtitle),
-    showPodium: saved.showPodium !== false,
-    regTitle: String(saved.regTitle || base.regTitle),
-    regSubtitle: String(saved.regSubtitle ?? base.regSubtitle),
-    checklistItems: Array.isArray(saved.checklistItems)
-      ? saved.checklistItems.map((item) => String(item)).filter(Boolean)
-      : base.checklistItems,
-    footerText: String(saved.footerText ?? base.footerText),
     rulebookPdfUrl: typeof saved.rulebookPdfUrl === "string" ? saved.rulebookPdfUrl : "",
     rulebookPdfName: typeof saved.rulebookPdfName === "string" ? saved.rulebookPdfName : "",
     rulebookPdfSize: Number(saved.rulebookPdfSize || 0),
     rulebookUpdatedAt: typeof saved.rulebookUpdatedAt === "string" ? saved.rulebookUpdatedAt : "",
     rulebookLocalIdb: Boolean(saved.rulebookLocalIdb),
+    pointsPdfUrl: typeof saved.pointsPdfUrl === "string" ? saved.pointsPdfUrl : "",
+    pointsPdfName: typeof saved.pointsPdfName === "string" ? saved.pointsPdfName : "",
+    pointsPdfSize: Number(saved.pointsPdfSize || 0),
+    pointsPdfUpdatedAt: typeof saved.pointsPdfUpdatedAt === "string" ? saved.pointsPdfUpdatedAt : "",
+    pointsPdfLocalIdb: Boolean(saved.pointsPdfLocalIdb),
+    boardTitle: String(saved.boardTitle || base.boardTitle),
+    showPodium: saved.showPodium !== false,
+    regTitle: String(saved.regTitle || base.regTitle),
+    contactTitle: String(saved.contactTitle || base.contactTitle),
+    contacts:
+      Array.isArray(saved.contacts) && saved.contacts.length
+        ? saved.contacts.map((c, idx) => ({
+            id: c?.id || `c-${idx + 1}`,
+            name: String(c?.name ?? ""),
+            role: String(c?.role ?? ""),
+            phone: String(c?.phone ?? ""),
+          }))
+        : base.contacts,
+    footerWatermark: String(saved.footerWatermark ?? base.footerWatermark),
+    footerText: String(saved.footerText ?? base.footerText),
     labels: { ...base.labels, ...(saved.labels || {}) },
     enabled: { ...base.enabled, ...(saved.enabled || {}) },
     customFields: Array.isArray(saved.customFields)
       ? saved.customFields.filter((field) => field && field.id && field.label)
       : [],
-    rules: Array.isArray(saved.rules) && saved.rules.length ? saved.rules : base.rules,
   };
 }
 
@@ -192,15 +182,14 @@ export function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null");
     if (saved) return normalizeSettings(saved);
-    const legacy = JSON.parse(localStorage.getItem("wipeout-settings-v3") || localStorage.getItem("wipeout-settings-v2") || "null");
+    const legacy = JSON.parse(
+      localStorage.getItem("wipeout-settings-v4") ||
+        localStorage.getItem("wipeout-settings-v3") ||
+        "null",
+    );
     if (legacy) {
       const cleaned = { ...legacy };
-      if (typeof cleaned.heroTagline === "string" && cleaned.heroTagline.includes("Four operators. One drop zone.")) {
-        cleaned.heroTagline = "";
-      }
-      if (cleaned.prizePool === "₹5,000 + TROPHY") {
-        cleaned.prizePool = "";
-      }
+      if (!cleaned.prizePool) cleaned.prizePool = "₹5,000";
       return normalizeSettings(cleaned);
     }
     return defaultSettings();
@@ -228,6 +217,7 @@ export function normalizeEntry(entry) {
     points: 0,
     kills: 0,
     booyahs: 0,
+    position: 0,
     slotLabel: "",
     players: [],
     extras: {},
@@ -261,6 +251,7 @@ function dbRowToEntry(row) {
     slotLabel: row.slot_label || "",
     kills: Number(row.kills || 0),
     booyahs: Number(row.booyahs || 0),
+    position: Number(row.position || 0),
     points: Number(row.points || 0),
   });
 }
@@ -346,15 +337,26 @@ export async function createCloudEntry(entry, screenshotFile = null) {
     slot_label: entry.slotLabel || "",
     kills: Number(entry.kills || 0),
     booyahs: Number(entry.booyahs || 0),
+    position: Number(entry.position || 0),
     points: Number(entry.points || 0),
     submitted_at: entry.submittedAt || new Date().toISOString(),
   };
 
-  const { data, error } = await supabase.from("wipeout_registrations").insert(row).select("*").maybeSingle();
+  let { data, error } = await supabase.from("wipeout_registrations").insert(row).select("*").maybeSingle();
+  // Fallback if `position` column has not yet been added in older live DB
+  if (error && String(error.message || "").includes("position")) {
+    const { position: _ignored, ...rowWithoutPos } = row;
+    ({ data, error } = await supabase.from("wipeout_registrations").insert(rowWithoutPos).select("*").maybeSingle());
+  }
+
   if (error) {
     return { entry: { ...entry, paymentScreenshotDataUrl: screenshotUrl }, mode: "error", error: error.message };
   }
-  return { entry: data ? dbRowToEntry(data) : { ...entry, paymentScreenshotDataUrl: screenshotUrl }, mode: "supabase", error: "" };
+  return {
+    entry: data ? dbRowToEntry(data) : { ...entry, paymentScreenshotDataUrl: screenshotUrl },
+    mode: "supabase",
+    error: "",
+  };
 }
 
 export async function updateCloudEntry(id, changes) {
@@ -371,9 +373,15 @@ export async function updateCloudEntry(id, changes) {
   if ("slotLabel" in changes) patch.slot_label = changes.slotLabel;
   if ("kills" in changes) patch.kills = Number(changes.kills || 0);
   if ("booyahs" in changes) patch.booyahs = Number(changes.booyahs || 0);
+  if ("position" in changes) patch.position = Number(changes.position || 0);
   if ("points" in changes) patch.points = Number(changes.points || 0);
 
-  const { error } = await supabase.from("wipeout_registrations").update(patch).eq("id", id);
+  let { error } = await supabase.from("wipeout_registrations").update(patch).eq("id", id);
+  if (error && String(error.message || "").includes("position") && "position" in patch) {
+    const { position: _ignored, ...patchWithoutPos } = patch;
+    if (Object.keys(patchWithoutPos).length === 0) return { ok: true, mode: "supabase", error: "" };
+    ({ error } = await supabase.from("wipeout_registrations").update(patchWithoutPos).eq("id", id));
+  }
   if (error) return { ok: false, mode: "local", error: error.message };
   return { ok: true, mode: "supabase", error: "" };
 }
@@ -392,10 +400,6 @@ export function buildPaymentUri(settings) {
   const fee = Number(settings.entryFee) || 0;
   if (!upi || fee <= 0) return "";
   return `upi://pay?pa=${encodeURIComponent(upi)}&pn=${encodeURIComponent("WIPEOUT Tournament")}&am=${fee}&cu=INR&tn=${encodeURIComponent("WIPEOUT S2 Team Entry")}`;
-}
-
-export function needsPayment(settings) {
-  return Number(settings.entryFee) > 0 && Boolean(settings.qrDataUrl || settings.upiId?.trim());
 }
 
 export function compressImage(file, maxEdge = 1100, quality = 0.76) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
@@ -12,10 +12,12 @@ import {
   ImagePlus,
   Layout,
   LogOut,
+  Phone,
   Plus,
   QrCode,
   RefreshCw,
   RotateCcw,
+  Save,
   Search,
   Shield,
   SlidersHorizontal,
@@ -27,16 +29,17 @@ import {
 } from "lucide-react";
 import AdminLogin from "./components/AdminLogin.jsx";
 import RulebookViewer from "./components/RulebookViewer.jsx";
-import { clearLocalRulebookPdf, formatFileSize, saveLocalRulebookPdf } from "./lib/pdfStorage";
+import { clearLocalPdf, formatFileSize, saveLocalPdf } from "./lib/pdfStorage";
 import { getSupabase, uploadAssetToSupabase } from "./lib/supabaseClient";
 import { buildPaymentUri, compressImage, defaultSettings, formatFee } from "./store";
 
 const TABS = [
   { id: "entries", label: "Squads & Points", icon: Users },
-  { id: "rules", label: "Rule Book PDF", icon: FileText },
+  { id: "rules", label: "Rule Book PDFs", icon: FileText },
   { id: "branding", label: "Hero & Site", icon: Layout },
-  { id: "form", label: "Form & Checklist", icon: SlidersHorizontal },
+  { id: "form", label: "Form Builder", icon: SlidersHorizontal },
   { id: "qr", label: "Payment & QR", icon: QrCode },
+  { id: "contacts", label: "Contacts & Footer", icon: Phone },
 ];
 
 export default function AdminPage({
@@ -55,6 +58,16 @@ export default function AdminPage({
 }) {
   const [tab, setTab] = useState("entries");
   const [saveBanner, setSaveBanner] = useState("");
+  const [draftSettings, setDraftSettings] = useState(settings);
+  const [dirtySettings, setDirtySettings] = useState(false);
+  const [pendingEntries, setPendingEntries] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!dirtySettings) {
+      setDraftSettings(settings);
+    }
+  }, [settings, dirtySettings]);
 
   const isAuthed = Boolean(session?.user);
 
@@ -64,22 +77,85 @@ export default function AdminPage({
 
   const pendingCount = entries.filter((e) => (e.paymentStatus || "pending") === "pending").length;
   const activeTabObj = TABS.find((t) => t.id === tab) || TABS[0];
+  const pendingEntryCount = Object.keys(pendingEntries).length;
+  const hasUnsaved = dirtySettings || pendingEntryCount > 0;
 
-  async function saveWithToast(nextSettings, label = "Changes saved") {
-    const res = await onSaveSettings(nextSettings);
-    if (res?.ok) {
-      setSaveBanner(`${label} (${res.mode === "supabase" ? "Synced to Supabase" : "Saved locally"})`);
-      setTimeout(() => setSaveBanner(""), 3200);
-    } else {
-      setSaveBanner("");
+  function updateDraftSettings(next) {
+    setDraftSettings(next);
+    setDirtySettings(true);
+    setSaveBanner("");
+  }
+
+  function stageEntryChanges(id, changes) {
+    setPendingEntries((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] || {}), ...changes },
+    }));
+    setSaveBanner("");
+  }
+
+  async function commitAllChanges() {
+    if (!hasUnsaved || saving) return;
+    setSaving(true);
+    let anyFail = false;
+    let savedMode = "supabase";
+
+    try {
+      if (dirtySettings) {
+        const res = await onSaveSettings(draftSettings);
+        if (!res?.ok) anyFail = true;
+        if (res?.mode) savedMode = res.mode;
+      }
+
+      const entryIds = Object.keys(pendingEntries);
+      for (const id of entryIds) {
+        const res = await onUpdateEntry(id, pendingEntries[id]);
+        if (res && res.ok === false) anyFail = true;
+      }
+
+      if (!anyFail) {
+        setDirtySettings(false);
+        setPendingEntries({});
+        setSaveBanner(
+          `All changes saved (${savedMode === "supabase" ? "Synced to Supabase" : "Saved locally"})`,
+        );
+        setTimeout(() => setSaveBanner(""), 3200);
+      }
+    } finally {
+      setSaving(false);
     }
-    return res;
+  }
+
+  async function commitSingleEntry(id) {
+    const changes = pendingEntries[id];
+    if (!changes || saving) return;
+    setSaving(true);
+    try {
+      const res = await onUpdateEntry(id, changes);
+      if (!res || res.ok !== false) {
+        setPendingEntries((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setSaveBanner("Squad changes saved & synced.");
+        setTimeout(() => setSaveBanner(""), 2800);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function discardAllChanges() {
+    setDraftSettings(settings);
+    setDirtySettings(false);
+    setPendingEntries({});
+    setSaveBanner("");
   }
 
   return (
     <div className="admin">
       <div className="admin-shell">
-        {/* ===== DESKTOP SIDEBAR ===== */}
         <aside className="admin-sidebar">
           <div className="admin-sidebar-top">
             <div className="admin-brand">
@@ -87,7 +163,7 @@ export default function AdminPage({
                 <Crown size={18} />
               </span>
               <div>
-                <strong>{settings.heroBrand || "WIPEOUT"}</strong>
+                <strong>{draftSettings.heroBrand || "WIPEOUT"}</strong>
                 <small>Admin Command</small>
               </div>
             </div>
@@ -131,7 +207,6 @@ export default function AdminPage({
           </div>
         </aside>
 
-        {/* ===== MAIN WORKSPACE ===== */}
         <div className="admin-main">
           <header className="admin-topbar">
             <div className="admin-topbar-title">
@@ -140,6 +215,15 @@ export default function AdminPage({
             </div>
 
             <div className="admin-topbar-actions">
+              <button
+                className="btn-fire"
+                style={{ height: 34, padding: "0 14px", fontSize: 12.5, opacity: hasUnsaved ? 1 : 0.55 }}
+                type="button"
+                disabled={!hasUnsaved || saving}
+                onClick={commitAllChanges}
+              >
+                <Save size={13} /> {saving ? "Saving..." : "Save Changes"}
+              </button>
               <button className="text-btn" type="button" onClick={onSyncNow}>
                 <RefreshCw size={13} /> Sync
               </button>
@@ -152,7 +236,6 @@ export default function AdminPage({
             </div>
           </header>
 
-          {/* MOBILE SCROLLABLE TAB STRIP */}
           <div className="admin-mobile-tabs" role="tablist">
             {TABS.map((item) => {
               const Icon = item.icon;
@@ -172,6 +255,35 @@ export default function AdminPage({
           </div>
 
           <main className="admin-content">
+            {hasUnsaved && (
+              <div className="save-bar" role="region" aria-label="Unsaved changes">
+                <span className="save-bar-info">
+                  <Flame size={15} />
+                  You have unsaved changes. Tap Save Changes to publish.
+                </span>
+                <div className="save-bar-actions">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ height: 36, padding: "0 14px" }}
+                    onClick={discardAllChanges}
+                    disabled={saving}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-fire"
+                    style={{ height: 36, padding: "0 16px" }}
+                    onClick={commitAllChanges}
+                    disabled={saving}
+                  >
+                    <Save size={14} /> {saving ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {storageError && (
               <div className="alert bad admin-alert" role="alert">
                 <X size={16} /> <span>{storageError}</span>
@@ -186,35 +298,39 @@ export default function AdminPage({
 
             {tab === "entries" && (
               <EntriesTab
-                settings={settings}
+                settings={draftSettings}
                 entries={entries}
-                onSaveSettings={(next) => saveWithToast(next, "Settings updated")}
+                pendingEntries={pendingEntries}
+                onSaveSettings={updateDraftSettings}
                 onAddEntry={onAddEntry}
-                onUpdateEntry={onUpdateEntry}
+                onStageEntry={stageEntryChanges}
+                onCommitEntry={commitSingleEntry}
                 onDeleteEntry={onDeleteEntry}
+                saving={saving}
               />
             )}
 
-            {tab === "rules" && (
-              <RulesTab settings={settings} onSaveSettings={(next) => saveWithToast(next, "Rule Book updated")} />
-            )}
+            {tab === "rules" && <RulesTab settings={draftSettings} onSaveSettings={updateDraftSettings} />}
 
-            {tab === "branding" && (
-              <BrandingTab
-                settings={settings}
-                onSaveSettings={(next) => saveWithToast(next, "Site branding updated")}
-              />
-            )}
+            {tab === "branding" && <BrandingTab settings={draftSettings} onSaveSettings={updateDraftSettings} />}
 
-            {tab === "form" && (
-              <FormTab
-                settings={settings}
-                onSaveSettings={(next) => saveWithToast(next, "Registration form updated")}
-              />
-            )}
+            {tab === "form" && <FormTab settings={draftSettings} onSaveSettings={updateDraftSettings} />}
 
-            {tab === "qr" && (
-              <QrTab settings={settings} onSaveSettings={(next) => saveWithToast(next, "Payment settings updated")} />
+            {tab === "qr" && <QrTab settings={draftSettings} onSaveSettings={updateDraftSettings} />}
+
+            {tab === "contacts" && <ContactsTab settings={draftSettings} onSaveSettings={updateDraftSettings} />}
+
+            {tab !== "entries" && (
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+                <button
+                  type="button"
+                  className="btn-fire"
+                  disabled={!hasUnsaved || saving}
+                  onClick={commitAllChanges}
+                >
+                  <Save size={15} /> {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
             )}
           </main>
         </div>
@@ -224,7 +340,17 @@ export default function AdminPage({
 }
 
 /* ==================== TAB 1: SQUADS & POINTS ==================== */
-function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEntry, onDeleteEntry }) {
+function EntriesTab({
+  settings,
+  entries,
+  pendingEntries,
+  onSaveSettings,
+  onAddEntry,
+  onStageEntry,
+  onCommitEntry,
+  onDeleteEntry,
+  saving,
+}) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [lightboxImg, setLightboxImg] = useState(null);
@@ -252,14 +378,15 @@ function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEnt
       "Team Name",
       "Slot",
       "Payment Status",
-      "Booyahs",
-      "Kills",
+      "Booyah",
+      "Elimination",
+      "Position",
       "Points",
       "IGL Name",
       "IGL IGN",
       "IGL UID",
       "Contact",
-      "Teammates",
+      "Roster & Substitute",
       "Submitted At",
     ];
     const escape = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
@@ -269,12 +396,15 @@ function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEnt
       e.paymentStatus || "pending",
       e.booyahs || 0,
       e.kills || 0,
+      e.position || 0,
       e.points || 0,
       e.iglName || "",
       e.iglIgn || "",
       e.iglUid || "",
       e.contact || "",
-      (e.players || []).map((p) => `${p.ign}(${p.uid})`).join(" | "),
+      (e.players || [])
+        .map((p) => `${p.role === "substitute" ? "[SUB] " : ""}${p.ign}(${p.uid})`)
+        .join(" | "),
       e.submittedAt || "",
     ]);
     const csv = [headers.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))].join("\n");
@@ -294,7 +424,7 @@ function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEnt
         <Stat icon={<BadgeCheck size={15} />} label="Verified" value={verified} />
         <Stat icon={<Shield size={15} />} label="Pending" value={pending} />
         <Stat icon={<Trophy size={15} />} label="Points" value={totalPoints} />
-        <Stat icon={<Flame size={15} />} label="Kills" value={totalKills} />
+        <Stat icon={<Flame size={15} />} label="Eliminations" value={totalKills} />
       </div>
 
       <div
@@ -338,7 +468,7 @@ function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEnt
       <div className="admin-tools">
         <div>
           <h2>Squads &amp; Live Scoring</h2>
-          <p>Verify payments, edit squad details, assign slots, and update Booyahs, kills, and points.</p>
+          <p>Verify payment screenshots, edit squad details, and update Booyah, Elimination, Position, and Points.</p>
         </div>
         <label className="search">
           <Search size={14} />
@@ -370,10 +500,13 @@ function EntriesTab({ settings, entries, onSaveSettings, onAddEntry, onUpdateEnt
             <EntryCard
               key={entry.id}
               entry={entry}
+              pendingChanges={pendingEntries[entry.id]}
               settings={settings}
-              onUpdateEntry={onUpdateEntry}
+              onStageEntry={onStageEntry}
+              onCommitEntry={onCommitEntry}
               onDeleteEntry={onDeleteEntry}
               onOpenImage={(src, title) => setLightboxImg({ src, title })}
+              saving={saving}
             />
           ))
         ) : (
@@ -442,6 +575,7 @@ function AddSquadModal({ onClose, onAdd }) {
       paymentStatus,
       booyahs: 0,
       kills: 0,
+      position: 0,
       points: 0,
     });
   }
@@ -514,27 +648,16 @@ function Stat({ icon, label, value }) {
   );
 }
 
-function EntryCard({ entry, settings, onUpdateEntry, onDeleteEntry, onOpenImage }) {
+function EntryCard({ entry, pendingChanges, settings, onStageEntry, onCommitEntry, onDeleteEntry, onOpenImage, saving }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({
-    teamName: entry.teamName || "",
-    iglName: entry.iglName || "",
-    iglIgn: entry.iglIgn || "",
-    iglUid: entry.iglUid || "",
-    contact: entry.contact || "",
-  });
+  const current = { ...entry, ...(pendingChanges || {}) };
+  const isDirty = Boolean(pendingChanges && Object.keys(pendingChanges).length > 0);
 
   const extraLabels = Object.fromEntries(settings.customFields.map((field) => [field.id, field.label]));
-  const extras = Object.entries(entry.extras || {}).filter(([, value]) => String(value || "").trim());
+  const extras = Object.entries(current.extras || {}).filter(([, value]) => String(value || "").trim());
 
   function awardPoints(delta) {
-    onUpdateEntry(entry.id, { points: Math.max(0, Number(entry.points || 0) + delta) });
-  }
-
-  function saveEdit(e) {
-    e.preventDefault();
-    onUpdateEntry(entry.id, draft);
-    setEditing(false);
+    onStageEntry(entry.id, { points: Math.max(0, Number(current.points || 0) + delta) });
   }
 
   return (
@@ -542,78 +665,90 @@ function EntryCard({ entry, settings, onUpdateEntry, onDeleteEntry, onOpenImage 
       <header>
         <div>
           <strong>
-            {entry.teamName}
-            {entry.slotLabel ? <em className="slot-tag">{entry.slotLabel}</em> : null}
+            {current.teamName}
+            {current.slotLabel ? <em className="slot-tag">{current.slotLabel}</em> : null}
           </strong>
-          <small>{new Date(entry.submittedAt).toLocaleString()}</small>
+          <small>{new Date(current.submittedAt).toLocaleString()}</small>
         </div>
         <div className="pair" style={{ alignItems: "center" }}>
           <button
             type="button"
             className="text-btn"
             style={{ padding: "4px 10px", fontSize: 11.5 }}
-            onClick={() => {
-              setDraft({
-                teamName: entry.teamName || "",
-                iglName: entry.iglName || "",
-                iglIgn: entry.iglIgn || "",
-                iglUid: entry.iglUid || "",
-                contact: entry.contact || "",
-              });
-              setEditing((prev) => !prev);
-            }}
+            onClick={() => setEditing((prev) => !prev)}
           >
-            <Edit3 size={12} /> {editing ? "Cancel" : "Edit"}
+            <Edit3 size={12} /> {editing ? "Done Editing" : "Edit Info"}
           </button>
-          <em className={`pill pill-${entry.paymentStatus || "pending"}`}>{entry.paymentStatus || "pending"}</em>
+          <em className={`pill pill-${current.paymentStatus || "pending"}`}>{current.paymentStatus || "pending"}</em>
         </div>
       </header>
 
       {editing ? (
-        <form onSubmit={saveEdit} style={{ marginTop: 12, padding: 12, borderRadius: 10, background: "rgba(255,255,255,0.025)", border: "1px solid var(--border)" }}>
+        <div
+          style={{
+            marginTop: 12,
+            padding: 12,
+            borderRadius: 10,
+            background: "rgba(255,255,255,0.025)",
+            border: "1px solid var(--border)",
+          }}
+        >
           <div className="fields" style={{ marginTop: 0 }}>
             <label className="field">
               <span>Squad Name</span>
-              <input value={draft.teamName} onChange={(e) => setDraft({ ...draft, teamName: e.target.value })} required />
+              <input
+                value={current.teamName || ""}
+                onChange={(e) => onStageEntry(entry.id, { teamName: e.target.value })}
+                required
+              />
             </label>
             <label className="field">
               <span>IGL Name</span>
-              <input value={draft.iglName} onChange={(e) => setDraft({ ...draft, iglName: e.target.value })} />
+              <input
+                value={current.iglName || ""}
+                onChange={(e) => onStageEntry(entry.id, { iglName: e.target.value })}
+              />
             </label>
             <label className="field">
               <span>IGL IGN</span>
-              <input value={draft.iglIgn} onChange={(e) => setDraft({ ...draft, iglIgn: e.target.value })} />
+              <input
+                value={current.iglIgn || ""}
+                onChange={(e) => onStageEntry(entry.id, { iglIgn: e.target.value })}
+              />
             </label>
             <label className="field">
               <span>IGL UID</span>
-              <input value={draft.iglUid} onChange={(e) => setDraft({ ...draft, iglUid: e.target.value })} />
+              <input
+                value={current.iglUid || ""}
+                onChange={(e) => onStageEntry(entry.id, { iglUid: e.target.value })}
+              />
             </label>
             <label className="field">
               <span>Contact</span>
-              <input value={draft.contact} onChange={(e) => setDraft({ ...draft, contact: e.target.value })} />
+              <input
+                value={current.contact || ""}
+                onChange={(e) => onStageEntry(entry.id, { contact: e.target.value })}
+              />
             </label>
           </div>
-          <button type="submit" className="btn-fire" style={{ marginTop: 10, height: 34, padding: "0 14px" }}>
-            Save Squad Info
-          </button>
-        </form>
+        </div>
       ) : (
         <div className="detail-grid">
-          <Detail label="IGL Name" value={entry.iglName} />
-          <Detail label="IGL In-Game" value={entry.iglIgn} />
-          <Detail label="IGL UID" value={entry.iglUid} />
-          <Detail label="Contact" value={entry.contact} />
+          <Detail label="IGL Name" value={current.iglName} />
+          <Detail label="IGL In-Game" value={current.iglIgn} />
+          <Detail label="IGL UID" value={current.iglUid} />
+          <Detail label="Contact" value={current.contact} />
           {extras.map(([key, value]) => (
             <Detail key={key} label={extraLabels[key] || "Extra"} value={value} />
           ))}
         </div>
       )}
 
-      {(entry.players || []).length > 0 && (
+      {(current.players || []).length > 0 && (
         <div className="mini-roster">
-          {entry.players.map((player, index) => (
+          {current.players.map((player, index) => (
             <span key={`${entry.id}-${index}`}>
-              <b>P{String(index + 2).padStart(2, "0")}</b>
+              <b>{player.role === "substitute" ? "SUB" : `P${String(index + 2).padStart(2, "0")}`}</b>
               {player.ign || "—"}
               <small>UID {player.uid || "—"}</small>
             </span>
@@ -621,27 +756,66 @@ function EntryCard({ entry, settings, onUpdateEntry, onDeleteEntry, onOpenImage 
         </div>
       )}
 
-      {entry.paymentScreenshotDataUrl && (
+      {current.paymentScreenshotDataUrl && (
         <button
           type="button"
           className="shot"
-          onClick={() => onOpenImage(entry.paymentScreenshotDataUrl, entry.teamName)}
+          onClick={() => onOpenImage(current.paymentScreenshotDataUrl, current.teamName)}
         >
-          <img src={entry.paymentScreenshotDataUrl} alt={`Payment screenshot for ${entry.teamName}`} />
-          <small>{entry.paymentScreenshotName || "Tap to enlarge screenshot"}</small>
+          <img src={current.paymentScreenshotDataUrl} alt={`Payment screenshot for ${current.teamName}`} />
+          <small>{current.paymentScreenshotName || "Tap to enlarge screenshot"}</small>
         </button>
       )}
 
       <div className="award">
+        <label>
+          <span>Booyah</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={Number(current.booyahs || 0)}
+            onChange={(event) =>
+              onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+            }
+          />
+        </label>
+
+        <label>
+          <span>Elimination</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={Number(current.kills || 0)}
+            onChange={(event) =>
+              onStageEntry(entry.id, { kills: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+            }
+          />
+        </label>
+
+        <label>
+          <span>Position</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={Number(current.position || 0)}
+            onChange={(event) =>
+              onStageEntry(entry.id, { position: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+            }
+          />
+        </label>
+
         <label>
           <span>Points</span>
           <input
             type="number"
             min="0"
             step="1"
-            value={Number(entry.points || 0)}
+            value={Number(current.points || 0)}
             onChange={(event) =>
-              onUpdateEntry(entry.id, { points: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+              onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
             }
           />
         </label>
@@ -653,46 +827,20 @@ function EntryCard({ entry, settings, onUpdateEntry, onDeleteEntry, onOpenImage 
         </div>
 
         <label>
-          <span>Kills</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(entry.kills || 0)}
-            onChange={(event) =>
-              onUpdateEntry(entry.id, { kills: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
-
-        <label>
-          <span>Booyahs</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(entry.booyahs || 0)}
-            onChange={(event) =>
-              onUpdateEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
-
-        <label>
           <span>Slot</span>
           <input
             type="text"
             placeholder="Slot 01"
-            value={entry.slotLabel || ""}
-            onChange={(event) => onUpdateEntry(entry.id, { slotLabel: event.target.value })}
+            value={current.slotLabel || ""}
+            onChange={(event) => onStageEntry(entry.id, { slotLabel: event.target.value })}
           />
         </label>
 
         <label>
           <span>Payment</span>
           <select
-            value={entry.paymentStatus || "pending"}
-            onChange={(event) => onUpdateEntry(entry.id, { paymentStatus: event.target.value })}
+            value={current.paymentStatus || "pending"}
+            onChange={(event) => onStageEntry(entry.id, { paymentStatus: event.target.value })}
           >
             <option value="pending">Pending</option>
             <option value="verified">Verified</option>
@@ -700,11 +848,23 @@ function EntryCard({ entry, settings, onUpdateEntry, onDeleteEntry, onOpenImage 
           </select>
         </label>
 
+        {isDirty && (
+          <button
+            type="button"
+            className="btn-fire"
+            style={{ height: 36, padding: "0 14px", fontSize: 12.5 }}
+            disabled={saving}
+            onClick={() => onCommitEntry(entry.id)}
+          >
+            <Save size={13} /> Save Changes
+          </button>
+        )}
+
         <button
           className="danger"
           type="button"
           onClick={() => {
-            if (window.confirm(`Remove ${entry.teamName} from the tournament?`)) onDeleteEntry(entry.id);
+            if (window.confirm(`Remove ${current.teamName} from the tournament?`)) onDeleteEntry(entry.id);
           }}
         >
           <Trash2 size={14} /> Remove
@@ -723,286 +883,278 @@ function Detail({ label, value }) {
   );
 }
 
-/* ==================== TAB 2: RULE BOOK PDF & RULES ==================== */
+/* ==================== TAB 2: DUAL RULE BOOK PDFS ==================== */
 function RulesTab({ settings, onSaveSettings }) {
-  const [pdfBusy, setPdfBusy] = useState(false);
-  const [pdfError, setPdfError] = useState("");
-  const [pdfSuccess, setPdfSuccess] = useState("");
-  const [urlDraft, setUrlDraft] = useState(settings.rulebookPdfUrl || "");
-
   function patch(partial) {
     onSaveSettings({ ...settings, ...partial });
-  }
-
-  async function handlePdfUpload(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setPdfError("");
-    setPdfSuccess("");
-
-    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
-      setPdfError("Only PDF (.pdf) files are allowed for the Rule Book.");
-      return;
-    }
-
-    if (file.size > 20 * 1024 * 1024) {
-      setPdfError("PDF file must be under 20 MB.");
-      return;
-    }
-
-    setPdfBusy(true);
-    try {
-      const supabase = getSupabase();
-      if (supabase) {
-        const uploaded = await uploadAssetToSupabase(file, "rulebooks");
-        if (uploaded.url) {
-          await clearLocalRulebookPdf().catch(() => {});
-          setUrlDraft(uploaded.url);
-          await onSaveSettings({
-            ...settings,
-            rulebookPdfUrl: uploaded.url,
-            rulebookPdfName: file.name,
-            rulebookPdfSize: file.size,
-            rulebookUpdatedAt: new Date().toISOString(),
-            rulebookLocalIdb: false,
-          });
-          setPdfSuccess(`Uploaded "${file.name}" (${formatFileSize(file.size)}) and published the Rule Book section.`);
-          return;
-        }
-      }
-
-      await saveLocalRulebookPdf(file);
-      setUrlDraft("");
-      await onSaveSettings({
-        ...settings,
-        rulebookPdfUrl: "",
-        rulebookPdfName: file.name,
-        rulebookPdfSize: file.size,
-        rulebookUpdatedAt: new Date().toISOString(),
-        rulebookLocalIdb: true,
-      });
-      setPdfSuccess(`Saved "${file.name}" (${formatFileSize(file.size)}) locally and made the Rule Book visible on the UI.`);
-    } catch (err) {
-      setPdfError(err?.message || "Failed to upload PDF.");
-    } finally {
-      setPdfBusy(false);
-    }
-  }
-
-  async function removePdf() {
-    setPdfError("");
-    setPdfSuccess("");
-    await clearLocalRulebookPdf().catch(() => {});
-    setUrlDraft("");
-    await onSaveSettings({
-      ...settings,
-      rulebookPdfUrl: "",
-      rulebookPdfName: "",
-      rulebookPdfSize: 0,
-      rulebookUpdatedAt: "",
-      rulebookLocalIdb: false,
-    });
-    setPdfSuccess("Rule Book PDF removed. Public Rule Book section is now hidden.");
-  }
-
-  function applyExternalPdfUrl() {
-    setPdfError("");
-    const trimmed = urlDraft.trim();
-    if (!trimmed) {
-      removePdf();
-      return;
-    }
-    patch({
-      rulebookPdfUrl: trimmed,
-      rulebookPdfName: trimmed.split("/").pop()?.split("?")[0] || "WIPEOUT-Rulebook.pdf",
-      rulebookPdfSize: 0,
-      rulebookUpdatedAt: new Date().toISOString(),
-      rulebookLocalIdb: false,
-    });
-    setPdfSuccess("External PDF URL published to the Rule Book UI.");
-  }
-
-  function updateRule(id, changes) {
-    patch({ rules: settings.rules.map((rule) => (rule.id === id ? { ...rule, ...changes } : rule)) });
-  }
-
-  function moveRule(index, direction) {
-    const next = index + direction;
-    if (next < 0 || next >= settings.rules.length) return;
-    const rules = [...settings.rules];
-    const [item] = rules.splice(index, 1);
-    rules.splice(next, 0, item);
-    patch({ rules });
   }
 
   return (
     <section>
       <div className="admin-tools">
         <div>
-          <h2>Official Rule Book (PDF)</h2>
+          <h2>Rule Book &amp; Points Calculation PDFs</h2>
           <p>
-            Upload a PDF Rule Book below. Once uploaded, the Rule Book &amp; Rules section automatically appears on the
-            public website.
+            Upload both official PDF documents below. Whenever a PDF is uploaded, it automatically becomes visible on
+            the public Rule Book section.
           </p>
         </div>
       </div>
 
       <div className="admin-card-box">
-        <div className="admin-grid-2">
-          <div>
-            <label className="upload ready" style={{ marginTop: 0, cursor: pdfBusy ? "wait" : "pointer" }}>
-              <Upload size={20} />
-              <span>
-                <strong>
-                  {pdfBusy
-                    ? "Uploading PDF..."
-                    : settings.rulebookPdfName
-                      ? `Replace PDF (${settings.rulebookPdfName})`
-                      : "Upload Rule Book PDF (.pdf)"}
-                </strong>
-                <small>Max 20 MB · Publishes directly to the public Rule Book reader</small>
-              </span>
-              <input
-                className="sr-only"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={handlePdfUpload}
-                disabled={pdfBusy}
-              />
-            </label>
-
-            <div className="field" style={{ marginTop: 14 }}>
-              <span>Or paste a hosted PDF link (HTTPS)</span>
-              <div className="pair">
-                <input
-                  type="url"
-                  value={urlDraft}
-                  onChange={(e) => setUrlDraft(e.target.value)}
-                  placeholder="https://.../wipeout-rulebook.pdf"
-                />
-                <button type="button" className="btn-ghost" onClick={applyExternalPdfUrl}>
-                  Apply URL
-                </button>
-              </div>
-            </div>
-
-            {(settings.rulebookPdfUrl || settings.rulebookLocalIdb) && (
-              <div style={{ marginTop: 12 }}>
-                <button type="button" className="danger" onClick={removePdf}>
-                  <Trash2 size={14} /> Remove Current PDF
-                </button>
-              </div>
-            )}
-
-            {pdfError && (
-              <div className="alert bad" style={{ margin: "12px 0 0" }}>
-                <X size={15} /> <span>{pdfError}</span>
-              </div>
-            )}
-            {pdfSuccess && (
-              <div className="alert good" style={{ margin: "12px 0 0" }}>
-                <CheckCircle2 size={15} /> <span>{pdfSuccess}</span>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <span className="kicker" style={{ marginBottom: 8 }}>
-              <FileText size={13} /> LIVE UI PREVIEW
-            </span>
-            <RulebookViewer settings={settings} />
-          </div>
-        </div>
-      </div>
-
-      <div className="admin-card-box">
-        <span className="kicker" style={{ marginBottom: 10 }}>
-          RULE BOOK SECTION TEXT &amp; ORGANIZER COMMS
-        </span>
-        <div className="admin-grid-2">
-          <label className="field">
-            <span>Section Title</span>
-            <input value={settings.rulesTitle || ""} onChange={(e) => patch({ rulesTitle: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Comms Card Heading</span>
-            <input value={settings.noticeTitle || ""} onChange={(e) => patch({ noticeTitle: e.target.value })} />
-          </label>
-        </div>
-        <label className="field" style={{ marginTop: 10 }}>
-          <span>Section Subtitle</span>
-          <input value={settings.rulesSubtitle || ""} onChange={(e) => patch({ rulesSubtitle: e.target.value })} />
-        </label>
-        <label className="field" style={{ marginTop: 10 }}>
-          <span>Organizer Notice / Room ID Comms</span>
-          <textarea rows={3} value={settings.notice} onChange={(e) => patch({ notice: e.target.value })} />
+        <label className="field">
+          <span>Public Section Title</span>
+          <input value={settings.rulesTitle || ""} onChange={(e) => patch({ rulesTitle: e.target.value })} placeholder="RULE BOOK" />
         </label>
       </div>
 
-      <div className="admin-tools tight">
-        <div>
-          <h3>Quick Rule Cards</h3>
-          <p>Displayed beside the PDF viewer once a PDF is uploaded.</p>
-        </div>
-        <button
-          className="btn-ghost"
-          type="button"
-          onClick={() =>
-            patch({
-              rules: [
-                ...settings.rules,
-                { id: crypto.randomUUID(), title: "New Rule", text: "Write the rule details here." },
-              ],
-            })
-          }
-        >
-          <Plus size={14} /> Add Rule Card
-        </button>
-      </div>
+      <PdfUploadCard
+        title="1. Free Fire Rules & Regulations (PDF)"
+        subtitle="Upload the official Free Fire tournament rules and regulations PDF."
+        folder="rulebooks"
+        idbKey="official-rulebook-pdf"
+        urlField="rulebookPdfUrl"
+        nameField="rulebookPdfName"
+        sizeField="rulebookPdfSize"
+        updatedField="rulebookUpdatedAt"
+        localField="rulebookLocalIdb"
+        settings={settings}
+        onSaveSettings={onSaveSettings}
+      />
 
-      <div className="builder-list">
-        {settings.rules.map((rule, index) => (
-          <article className="builder-row custom-row" key={rule.id}>
-            <input
-              value={rule.title}
-              onChange={(event) => updateRule(rule.id, { title: event.target.value })}
-              aria-label="Rule title"
-            />
-            <textarea
-              rows={2}
-              value={rule.text}
-              onChange={(event) => updateRule(rule.id, { text: event.target.value })}
-              aria-label="Rule text"
-            />
-            <div className="row-actions">
-              <button type="button" onClick={() => moveRule(index, -1)} aria-label="Move rule up">
-                ↑
-              </button>
-              <button type="button" onClick={() => moveRule(index, 1)} aria-label="Move rule down">
-                ↓
-              </button>
-              <button
-                className="danger"
-                type="button"
-                onClick={() => patch({ rules: settings.rules.filter((item) => item.id !== rule.id) })}
-                disabled={settings.rules.length === 1}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          </article>
-        ))}
-      </div>
+      <PdfUploadCard
+        title="2. Points Calculation (PDF)"
+        subtitle="Upload the points system / placement & elimination calculation PDF."
+        folder="points-pdf"
+        idbKey="points-calculation-pdf"
+        urlField="pointsPdfUrl"
+        nameField="pointsPdfName"
+        sizeField="pointsPdfSize"
+        updatedField="pointsPdfUpdatedAt"
+        localField="pointsPdfLocalIdb"
+        settings={settings}
+        onSaveSettings={onSaveSettings}
+      />
     </section>
   );
 }
 
-/* ==================== TAB 3: HERO & FULL SITE TEXT ==================== */
+function PdfUploadCard({
+  title,
+  subtitle,
+  folder,
+  idbKey,
+  urlField,
+  nameField,
+  sizeField,
+  updatedField,
+  localField,
+  settings,
+  onSaveSettings,
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [urlDraft, setUrlDraft] = useState(settings[urlField] || "");
+
+  const currentUrl = settings[urlField] || "";
+  const currentName = settings[nameField] || "";
+  const currentSize = settings[sizeField] || 0;
+  const currentUpdated = settings[updatedField] || "";
+  const currentLocal = Boolean(settings[localField]);
+
+  async function handlePdfUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setError("");
+    setSuccess("");
+
+    if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+      setError("Only PDF (.pdf) files are allowed.");
+      return;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      setError("PDF file must be under 20 MB.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const supabase = getSupabase();
+      if (supabase) {
+        const uploaded = await uploadAssetToSupabase(file, folder);
+        if (uploaded.url) {
+          await clearLocalPdf(idbKey).catch(() => {});
+          setUrlDraft(uploaded.url);
+          await onSaveSettings({
+            ...settings,
+            [urlField]: uploaded.url,
+            [nameField]: file.name,
+            [sizeField]: file.size,
+            [updatedField]: new Date().toISOString(),
+            [localField]: false,
+          });
+          setSuccess(`Uploaded "${file.name}" (${formatFileSize(file.size)}) to Supabase and published to UI.`);
+          return;
+        }
+      }
+
+      await saveLocalPdf(file, idbKey);
+      setUrlDraft("");
+      await onSaveSettings({
+        ...settings,
+        [urlField]: "",
+        [nameField]: file.name,
+        [sizeField]: file.size,
+        [updatedField]: new Date().toISOString(),
+        [localField]: true,
+      });
+      setSuccess(`Saved "${file.name}" (${formatFileSize(file.size)}) locally and made it visible on UI.`);
+    } catch (err) {
+      setError(err?.message || "Failed to upload PDF.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removePdf() {
+    setError("");
+    setSuccess("");
+    await clearLocalPdf(idbKey).catch(() => {});
+    setUrlDraft("");
+    await onSaveSettings({
+      ...settings,
+      [urlField]: "",
+      [nameField]: "",
+      [sizeField]: 0,
+      [updatedField]: "",
+      [localField]: false,
+    });
+    setSuccess("PDF removed from public UI.");
+  }
+
+  function applyExternalUrl() {
+    setError("");
+    const trimmed = urlDraft.trim();
+    if (!trimmed) {
+      removePdf();
+      return;
+    }
+    onSaveSettings({
+      ...settings,
+      [urlField]: trimmed,
+      [nameField]: trimmed.split("/").pop()?.split("?")[0] || "Document.pdf",
+      [sizeField]: 0,
+      [updatedField]: new Date().toISOString(),
+      [localField]: false,
+    });
+    setSuccess("External PDF URL published to UI.");
+  }
+
+  return (
+    <div className="admin-card-box">
+      <div className="admin-grid-2">
+        <div>
+          <span className="kicker">{title}</span>
+          <p className="muted" style={{ margin: "6px 0 12px" }}>
+            {subtitle}
+          </p>
+
+          <label className="upload ready" style={{ marginTop: 0, cursor: busy ? "wait" : "pointer" }}>
+            <Upload size={19} />
+            <span>
+              <strong>
+                {busy
+                  ? "Uploading PDF..."
+                  : currentName
+                    ? `Replace PDF (${currentName})`
+                    : "Upload PDF File (.pdf)"}
+              </strong>
+              <small>Max 20 MB · Immediately visible on the public Rule Book section</small>
+            </span>
+            <input
+              className="sr-only"
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={handlePdfUpload}
+              disabled={busy}
+            />
+          </label>
+
+          <div className="field" style={{ marginTop: 12 }}>
+            <span>Or paste a hosted PDF link (HTTPS)</span>
+            <div className="pair">
+              <input
+                type="url"
+                value={urlDraft}
+                onChange={(e) => setUrlDraft(e.target.value)}
+                placeholder="https://.../document.pdf"
+              />
+              <button type="button" className="btn-ghost" onClick={applyExternalUrl}>
+                Apply URL
+              </button>
+            </div>
+          </div>
+
+          {(currentUrl || currentLocal) && (
+            <div style={{ marginTop: 12 }}>
+              <button type="button" className="danger" onClick={removePdf}>
+                <Trash2 size={14} /> Remove PDF
+              </button>
+            </div>
+          )}
+
+          {error && (
+            <div className="alert bad" style={{ margin: "12px 0 0" }}>
+              <X size={15} /> <span>{error}</span>
+            </div>
+          )}
+          {success && (
+            <div className="alert good" style={{ margin: "12px 0 0" }}>
+              <CheckCircle2 size={15} /> <span>{success}</span>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <span className="kicker" style={{ marginBottom: 8 }}>
+            <FileText size={13} /> LIVE PREVIEW
+          </span>
+          <RulebookViewer
+            title={title.replace(/^\d+\.\s*/, "").replace(/\s*\(PDF\)$/i, "")}
+            pdfUrl={currentUrl}
+            pdfName={currentName}
+            pdfSize={currentSize}
+            updatedAt={currentUpdated}
+            useLocalIdb={currentLocal}
+            idbKey={idbKey}
+            emptyLabel="No PDF uploaded yet"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== TAB 3: HERO, COUNTDOWN & FULL SITE TEXT ==================== */
 function BrandingTab({ settings, onSaveSettings }) {
   const [posterError, setPosterError] = useState("");
   const [tickerDraft, setTickerDraft] = useState((settings.tickerItems || []).join(", "));
+
+  useEffect(() => {
+    const incoming = (settings.tickerItems || []).join(", ");
+    const currentParsed = tickerDraft
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(", ");
+    if (incoming !== currentParsed) {
+      setTickerDraft(incoming);
+    }
+  }, [settings.tickerItems]);
 
   function patch(partial) {
     onSaveSettings({ ...settings, ...partial });
@@ -1037,14 +1189,56 @@ function BrandingTab({ settings, onSaveSettings }) {
     <section>
       <div className="admin-tools">
         <div>
-          <h2>Hero &amp; Full Site Editor</h2>
-          <p>Change every headline, button label, ticker item, section heading, poster artwork, and footer text.</p>
+          <h2>Hero, Countdown &amp; Site Editor</h2>
+          <p>Change countdown date, prize pool, hero headlines, poster artwork, ticker, and section titles.</p>
         </div>
       </div>
 
       <div className="admin-card-box">
         <span className="kicker" style={{ marginBottom: 10 }}>
-          HERO HEADLINES &amp; BADGES
+          COUNTDOWN &amp; PRIZE POOL
+        </span>
+        <div style={{ marginBottom: 12 }}>
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={settings.countdownEnabled !== false}
+              onChange={(e) => patch({ countdownEnabled: e.target.checked })}
+            />
+            <span>Show Live Days Countdown on Home Hero</span>
+          </label>
+        </div>
+        <div className="admin-grid-2">
+          <label className="field">
+            <span>Countdown Target Date &amp; Time</span>
+            <input
+              type="datetime-local"
+              value={(settings.countdownDate || "").slice(0, 16)}
+              onChange={(e) => patch({ countdownDate: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            <span>Countdown Label</span>
+            <input
+              value={settings.countdownLabel || ""}
+              onChange={(e) => patch({ countdownLabel: e.target.value })}
+              placeholder="TOURNAMENT STARTS IN"
+            />
+          </label>
+          <label className="field">
+            <span>Prize Pool (Hero Meter)</span>
+            <input
+              value={settings.prizePool || ""}
+              onChange={(e) => patch({ prizePool: e.target.value })}
+              placeholder="₹5,000"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="admin-card-box">
+        <span className="kicker" style={{ marginBottom: 10 }}>
+          HERO HEADLINES &amp; NAVBAR
         </span>
         <div className="admin-grid-2">
           <label className="field">
@@ -1064,20 +1258,12 @@ function BrandingTab({ settings, onSaveSettings }) {
             <input value={settings.heroSeason} onChange={(e) => patch({ heroSeason: e.target.value })} placeholder="SEASON 2" />
           </label>
           <label className="field">
-            <span>Maps / Schedule Chip</span>
-            <input value={settings.matchSchedule} onChange={(e) => patch({ matchSchedule: e.target.value })} placeholder="BERMUDA · PURGATORY" />
+            <span>Navbar Brand Subtext</span>
+            <input value={settings.brandSubtitle || ""} onChange={(e) => patch({ brandSubtitle: e.target.value })} />
           </label>
           <label className="field">
-            <span>Mode Tag (Top Chip)</span>
-            <input value={settings.liveBadgeText} onChange={(e) => patch({ liveBadgeText: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Status Text (When Open)</span>
-            <input value={settings.openBadgeText || ""} onChange={(e) => patch({ openBadgeText: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Status Text (When Closed)</span>
-            <input value={settings.closedBadgeText || ""} onChange={(e) => patch({ closedBadgeText: e.target.value })} />
+            <span>Navbar CTA Button</span>
+            <input value={settings.navCtaText || ""} onChange={(e) => patch({ navCtaText: e.target.value })} />
           </label>
         </div>
 
@@ -1085,55 +1271,24 @@ function BrandingTab({ settings, onSaveSettings }) {
           <span>Optional Hero Description (leave empty to keep hero clean)</span>
           <textarea rows={2} value={settings.heroTagline} onChange={(e) => patch({ heroTagline: e.target.value })} />
         </label>
-
-        <div className="admin-grid-2" style={{ marginTop: 12 }}>
-          <label className="field">
-            <span>Primary CTA Button</span>
-            <input value={settings.heroPrimaryCta || ""} onChange={(e) => patch({ heroPrimaryCta: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Rule Book Button</span>
-            <input value={settings.heroRulesCta || ""} onChange={(e) => patch({ heroRulesCta: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Points Table Button</span>
-            <input value={settings.heroBoardCta || ""} onChange={(e) => patch({ heroBoardCta: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Navbar CTA Button</span>
-            <input value={settings.navCtaText || ""} onChange={(e) => patch({ navCtaText: e.target.value })} />
-          </label>
-        </div>
       </div>
 
       <div className="admin-card-box">
         <span className="kicker" style={{ marginBottom: 10 }}>
-          NAVBAR, TICKER, SECTIONS &amp; FOOTER
+          SECTIONS, TICKER &amp; FOOTER
         </span>
         <div className="admin-grid-2">
           <label className="field">
-            <span>Navbar Brand Subtext</span>
-            <input value={settings.brandSubtitle || ""} onChange={(e) => patch({ brandSubtitle: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Footer Disclaimer / Text</span>
-            <input value={settings.footerText || ""} onChange={(e) => patch({ footerText: e.target.value })} />
-          </label>
-          <label className="field">
             <span>Points Table Heading</span>
             <input value={settings.boardTitle || ""} onChange={(e) => patch({ boardTitle: e.target.value })} />
-          </label>
-          <label className="field">
-            <span>Points Table Subtitle</span>
-            <input value={settings.boardSubtitle || ""} onChange={(e) => patch({ boardSubtitle: e.target.value })} />
           </label>
           <label className="field">
             <span>Registration Heading</span>
             <input value={settings.regTitle || ""} onChange={(e) => patch({ regTitle: e.target.value })} />
           </label>
           <label className="field">
-            <span>Registration Subtitle</span>
-            <input value={settings.regSubtitle || ""} onChange={(e) => patch({ regSubtitle: e.target.value })} />
+            <span>Footer Disclaimer / Text</span>
+            <input value={settings.footerText || ""} onChange={(e) => patch({ footerText: e.target.value })} />
           </label>
         </div>
 
@@ -1158,27 +1313,20 @@ function BrandingTab({ settings, onSaveSettings }) {
 
         <div className="field" style={{ marginTop: 12 }}>
           <span>Ticker Tape Items (comma-separated)</span>
-          <div className="pair">
-            <input
-              value={tickerDraft}
-              onChange={(e) => setTickerDraft(e.target.value)}
-              placeholder="WIPEOUT, PRESENTS, FREE FIRE TOURNAMENT, SEASON 2"
-            />
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() =>
-                patch({
-                  tickerItems: tickerDraft
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean),
-                })
-              }
-            >
-              Update Ticker
-            </button>
-          </div>
+          <input
+            value={tickerDraft}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setTickerDraft(raw);
+              patch({
+                tickerItems: raw
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              });
+            }}
+            placeholder="WIPEOUT, PRESENTS, FREE FIRE TOURNAMENT, SEASON 2"
+          />
         </div>
       </div>
 
@@ -1209,17 +1357,26 @@ function BrandingTab({ settings, onSaveSettings }) {
             <img
               src={settings.posterDataUrl || "/wipeout-poster.png"}
               alt="Current tournament poster preview"
-              style={{ borderRadius: 12, border: "1px solid rgba(255,255,255,0.16)", width: "100%", aspectRatio: "3/4", objectFit: "cover" }}
+              style={{
+                borderRadius: 12,
+                border: "1px solid rgba(255,255,255,0.16)",
+                width: "100%",
+                aspectRatio: "3/4",
+                objectFit: "cover",
+              }}
             />
           </div>
         </div>
       </div>
 
-      <div className="admin-card-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+      <div
+        className="admin-card-box"
+        style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}
+      >
         <div>
           <strong style={{ fontSize: 14 }}>Reset All Site Settings</strong>
           <p className="muted" style={{ margin: "2px 0 0" }}>
-            Restore default headlines, rules, form labels, and colors (keeps registered squads).
+            Restore default headlines, countdown, form labels, and settings (keeps registered squads).
           </p>
         </div>
         <button
@@ -1238,10 +1395,8 @@ function BrandingTab({ settings, onSaveSettings }) {
   );
 }
 
-/* ==================== TAB 4: FORM BUILDER & CHECKLIST ==================== */
+/* ==================== TAB 4: FORM BUILDER ==================== */
 function FormTab({ settings, onSaveSettings }) {
-  const [checklistDraft, setChecklistDraft] = useState((settings.checklistItems || []).join("\n"));
-
   function patch(partial) {
     onSaveSettings({ ...settings, ...partial });
   }
@@ -1271,25 +1426,26 @@ function FormTab({ settings, onSaveSettings }) {
 
   const builtIn = [
     ["iglName", "IGL Full Name"],
-    ["iglUid", "IGL UID"],
     ["iglIgn", "IGL In-Game Name"],
+    ["iglUid", "IGL UID"],
     ["contact", "Contact Number"],
     ["roster", "Teammate Roster"],
+    ["substitute", "1 Substitute Player Slot"],
   ];
 
   return (
     <section>
       <div className="admin-tools">
         <div>
-          <h2>Registration Form &amp; Checklist</h2>
-          <p>Customize squad size, form fields, closed-state banner, custom questions, and pre-drop checklist.</p>
+          <h2>Registration Form Builder</h2>
+          <p>Customize squad size, substitute slot, field labels, closed-state banner, and custom questions.</p>
         </div>
       </div>
 
       <div className="admin-card-box">
         <div className="builder" style={{ marginBottom: 0 }}>
           <label className="field">
-            <span>Squad Size (including IGL)</span>
+            <span>Main Squad Size (including IGL)</span>
             <input
               type="number"
               min="1"
@@ -1346,13 +1502,7 @@ function FormTab({ settings, onSaveSettings }) {
               />
               <span>{hint}</span>
             </label>
-            {key !== "roster" ? (
-              <input
-                value={settings.labels[key] || ""}
-                onChange={(event) => setLabel(key, event.target.value)}
-                aria-label={`${hint} label`}
-              />
-            ) : (
+            {key === "roster" ? (
               <div className="pair">
                 <input
                   value={settings.labels.playerUid}
@@ -1365,6 +1515,25 @@ function FormTab({ settings, onSaveSettings }) {
                   aria-label="IGN label"
                 />
               </div>
+            ) : key === "substitute" ? (
+              <div className="pair">
+                <input
+                  value={settings.labels.subUid || "Substitute Free Fire UID"}
+                  onChange={(event) => setLabel("subUid", event.target.value)}
+                  aria-label="Substitute UID label"
+                />
+                <input
+                  value={settings.labels.subIgn || "Substitute In-Game Name"}
+                  onChange={(event) => setLabel("subIgn", event.target.value)}
+                  aria-label="Substitute IGN label"
+                />
+              </div>
+            ) : (
+              <input
+                value={settings.labels[key] || ""}
+                onChange={(event) => setLabel(key, event.target.value)}
+                aria-label={`${hint} label`}
+              />
             )}
           </article>
         ))}
@@ -1448,43 +1617,8 @@ function FormTab({ settings, onSaveSettings }) {
           </article>
         ))}
         {settings.customFields.length === 0 && (
-          <p className="muted">No extra questions yet. Team, roster, and payment stay active on the registration form.</p>
+          <p className="muted">No extra questions yet. IGL, Roster, Substitute, and mandatory Screenshot stay active.</p>
         )}
-      </div>
-
-      <div className="admin-card-box" style={{ marginTop: 18 }}>
-        <span className="kicker" style={{ marginBottom: 8 }}>
-          PRE-DROP CHECKLIST ITEMS (ONE PER LINE)
-        </span>
-        <textarea
-          className="field"
-          style={{
-            width: "100%",
-            border: "1px solid var(--border-strong)",
-            borderRadius: 10,
-            background: "rgba(8,10,16,0.9)",
-            padding: "10px 12px",
-            marginTop: 6,
-          }}
-          rows={4}
-          value={checklistDraft}
-          onChange={(e) => setChecklistDraft(e.target.value)}
-        />
-        <button
-          type="button"
-          className="btn-ghost"
-          style={{ marginTop: 10 }}
-          onClick={() =>
-            patch({
-              checklistItems: checklistDraft
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean),
-            })
-          }
-        >
-          Save Checklist
-        </button>
       </div>
     </section>
   );
@@ -1533,7 +1667,7 @@ function QrTab({ settings, onSaveSettings }) {
       <div className="admin-tools">
         <div>
           <h2>Payment &amp; QR Setup</h2>
-          <p>Set the entry fee (0 for free entry), type your UPI ID, or upload a custom QR scanner image.</p>
+          <p>Set the entry fee, type your UPI ID, or upload a custom QR scanner image.</p>
         </div>
       </div>
 
@@ -1608,6 +1742,108 @@ function QrTab({ settings, onSaveSettings }) {
             </p>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/* ==================== TAB 6: CONTACTS & FOOTER WATERMARK ==================== */
+function ContactsTab({ settings, onSaveSettings }) {
+  const contacts = settings.contacts || [];
+
+  function patch(partial) {
+    onSaveSettings({ ...settings, ...partial });
+  }
+
+  function updateContact(id, changes) {
+    patch({
+      contacts: contacts.map((c) => (c.id === id ? { ...c, ...changes } : c)),
+    });
+  }
+
+  return (
+    <section>
+      <div className="admin-tools tight">
+        <div>
+          <h2>Contacts &amp; Footer Branding</h2>
+          <p>Edit the 4 organizer contact names and phone numbers, plus the background watermark in the footer.</p>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() =>
+            patch({
+              contacts: [
+                ...contacts,
+                { id: crypto.randomUUID(), name: `Coordinator ${contacts.length + 1}`, role: "Coordinator", phone: "" },
+              ],
+            })
+          }
+        >
+          <Plus size={14} /> Add Contact
+        </button>
+      </div>
+
+      <div className="admin-card-box">
+        <div className="admin-grid-2">
+          <label className="field">
+            <span>Contact Section Title</span>
+            <input
+              value={settings.contactTitle || ""}
+              onChange={(e) => patch({ contactTitle: e.target.value })}
+              placeholder="CONTACT US"
+            />
+          </label>
+          <label className="field">
+            <span>Footer Background Watermark</span>
+            <input
+              value={settings.footerWatermark ?? ""}
+              onChange={(e) => patch({ footerWatermark: e.target.value })}
+              placeholder="SWAGAT"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="builder-list">
+        {contacts.map((person, index) => (
+          <article className="builder-row" key={person.id || index}>
+            <div className="contact-admin-row">
+              <label className="field">
+                <span>Name #{index + 1}</span>
+                <input
+                  value={person.name || ""}
+                  onChange={(e) => updateContact(person.id, { name: e.target.value })}
+                  placeholder="Full Name"
+                />
+              </label>
+              <label className="field">
+                <span>Role / Title</span>
+                <input
+                  value={person.role || ""}
+                  onChange={(e) => updateContact(person.id, { role: e.target.value })}
+                  placeholder="Tournament Head"
+                />
+              </label>
+              <label className="field">
+                <span>Phone Number</span>
+                <input
+                  value={person.phone || ""}
+                  onChange={(e) => updateContact(person.id, { phone: e.target.value })}
+                  placeholder="+91 98765 43210"
+                />
+              </label>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => patch({ contacts: contacts.filter((c) => c.id !== person.id) })}
+                aria-label="Delete contact"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </article>
+        ))}
       </div>
     </section>
   );
