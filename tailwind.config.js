@@ -4,13 +4,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        ink: "#090b0f",
-        panel: "#11141a",
-        acid: "#d9ff43",
+        ink: "#06070b",
+        panel: "#0d0f17",
+        fire: "#ff461e",
+        gold: "#ffb800",
+        cyan: "#00e5ff",
       },
       fontFamily: {
-        display: ["Barlow Condensed", "sans-serif"],
+        display: ["Bebas Neue", "Barlow Condensed", "sans-serif"],
         tech: ["Orbitron", "sans-serif"],
+        hud: ["Rajdhani", "sans-serif"],
         sans: ["DM Sans", "sans-serif"],
       },
     },

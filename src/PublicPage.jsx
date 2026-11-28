@@ -6,10 +6,12 @@ import {
   CheckCircle2,
   ChevronDown,
   Crown,
-  Crosshair,
-  Flame,
+  FileText,
+  LockKeyhole,
+  MapPin,
   Menu,
   Radio,
+  Search,
   Shield,
   Swords,
   Trophy,
@@ -18,13 +20,32 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import RulebookViewer from "./components/RulebookViewer.jsx";
 import { buildPaymentUri, compressImage, formatFee, needsPayment, sortedEntries } from "./store";
 
-export default function PublicPage({ settings, entries, onRegister, onOpenAdmin }) {
+export default function PublicPage({ settings, entries, supabaseConnected, onRegister, onOpenAdmin }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [boardSearch, setBoardSearch] = useState("");
+
+  const hasRulebookPdf = Boolean(settings.rulebookPdfUrl || settings.rulebookLocalIdb);
   const leaderboard = sortedEntries(entries);
   const top = leaderboard.filter((entry) => Number(entry.points) > 0).slice(0, 3);
+  const filteredBoard = boardSearch.trim()
+    ? leaderboard.filter((entry) => {
+        const q = boardSearch.trim().toLowerCase();
+        return (
+          String(entry.teamName || "").toLowerCase().includes(q) ||
+          String(entry.iglIgn || "").toLowerCase().includes(q) ||
+          String(entry.slotLabel || "").toLowerCase().includes(q)
+        );
+      })
+    : leaderboard;
+
   const fee = formatFee(settings.entryFee);
+  const posterSrc = settings.posterDataUrl || "/wipeout-poster.png";
+  const tickerList = settings.tickerItems?.length
+    ? settings.tickerItems
+    : ["WIPEOUT", "PRESENTS", "FREE FIRE TOURNAMENT", "SEASON 2"];
 
   function closeAndGo() {
     setMenuOpen(false);
@@ -33,177 +54,316 @@ export default function PublicPage({ settings, entries, onRegister, onOpenAdmin 
   return (
     <div className="site">
       <div className="ember-field" aria-hidden="true" />
-      <header className="nav">
-        <a className="brand" href="#home">
-          <span className="brand-mark"><Swords size={18} /></span>
-          <span>
-            <strong>WIPEOUT</strong>
-            <small>FREE FIRE · SEASON 2</small>
-          </span>
-        </a>
-        <nav className={menuOpen ? "nav-links open" : "nav-links"}>
-          <a href="#home" onClick={closeAndGo}>Home</a>
-          <a href="#rules" onClick={closeAndGo}>Rule book</a>
-          <a href="#standings" onClick={closeAndGo}>Points</a>
-          <a href="#register" onClick={closeAndGo}>Register</a>
-          <button type="button" onClick={() => { setMenuOpen(false); onOpenAdmin(); }}>Admin</button>
-        </nav>
-        <a className="nav-cta" href="#register">Enter squad <ArrowRight size={15} /></a>
-        <button className="nav-burger" type="button" aria-label="Open menu" onClick={() => setMenuOpen((open) => !open)}>
-          {menuOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
-      </header>
 
+      {/* ===== FLOATING CAPSULE NAVBAR ===== */}
+      <div className="nav-shell">
+        <header className="nav">
+          <a className="brand" href="#home">
+            <span className="brand-mark">
+              <Swords size={16} />
+            </span>
+            <span>
+              <strong>{settings.heroBrand || "WIPEOUT"}</strong>
+              <small>FREE FIRE · {settings.heroSeason || "SEASON 2"}</small>
+            </span>
+          </a>
+
+          <nav className={menuOpen ? "nav-links open" : "nav-links"}>
+            <a href="#home" onClick={closeAndGo}>
+              Home
+            </a>
+            {hasRulebookPdf && (
+              <a href="#rules" onClick={closeAndGo}>
+                Rule Book
+              </a>
+            )}
+            <a href="#standings" onClick={closeAndGo}>
+              Points
+            </a>
+            <a href="#register" onClick={closeAndGo}>
+              Register
+            </a>
+          </nav>
+
+          <div className="nav-actions-right">
+            <a className="nav-cta" href="#register">
+              Enter Squad <ArrowRight size={14} />
+            </a>
+            <button
+              className="nav-burger"
+              type="button"
+              aria-label="Open navigation menu"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
+        </header>
+      </div>
+
+      {/* ===== HERO SECTION ===== */}
       <section className="hero" id="home">
         <div className="hero-bg" aria-hidden="true" />
         <div className="hero-grid" aria-hidden="true" />
+
         <div className="hero-inner">
           <div className="hero-copy">
             <div className="live-chip">
-              <span className="live-dot" />
+              <span className={`live-dot ${settings.registrationOpen ? "green" : ""}`} />
               {settings.registrationOpen ? "REGISTRATION OPEN" : "REGISTRATION CLOSED"}
               <i />
-              BATTLE ROYALE
+              {settings.liveBadgeText || "BATTLE ROYALE · BR SQUAD"}
             </div>
+
             <h1 className="hero-title">
-              <span className="line-presents">WIPEOUT PRESENTS</span>
-              <span className="line-fire">FREE FIRE</span>
-              <span className="line-tournament">TOURNAMENT,</span>
-              <span className="line-season"><Crown size={22} /> SEASON 2</span>
+              <span className="line-brand-mega">{settings.heroBrand || "WIPEOUT"}</span>
+              <span className="line-presents-row">
+                <span className="line-presents">{settings.heroPresents || "PRESENTS"}</span>
+              </span>
+              <span className="line-tournament">{settings.heroTitle || "FREE FIRE TOURNAMENT"}</span>
+              <span className="line-season-wrap">
+                <span className="line-season">
+                  <Crown size={15} />
+                  <span>{settings.heroSeason || "SEASON 2"}</span>
+                </span>
+                {settings.matchSchedule && (
+                  <span className="season-subbadge">
+                    <MapPin size={12} /> {settings.matchSchedule}
+                  </span>
+                )}
+              </span>
             </h1>
-            <p className="hero-lead">
-              Four guns. One drop. One squad walks out with the season. Register, pay the entry, and climb a public points table the organizer updates live.
-            </p>
+
+            {settings.heroTagline?.trim() ? <p className="hero-lead">{settings.heroTagline}</p> : null}
+
             <div className="hero-actions">
-              <a className="btn-fire" href="#register">Register your squad <ArrowRight size={16} /></a>
-              <a className="btn-ghost" href="#standings">Points table</a>
+              <a className="btn-fire" href="#register">
+                Register Squad <ArrowRight size={15} />
+              </a>
+              {hasRulebookPdf && (
+                <a className="btn-ghost" href="#rules">
+                  <FileText size={14} /> Rule Book PDF
+                </a>
+              )}
+              <a className="btn-ghost" href="#standings">
+                <Trophy size={14} /> Points Table
+              </a>
             </div>
+
             <div className="hero-meters">
-              <Meter icon={<Users size={16} />} value={String(settings.squadSize)} label="Players / squad" />
-              <Meter icon={<Zap size={16} />} value={fee} label="Team entry" />
-              <Meter icon={<Crosshair size={16} />} value={String(entries.length).padStart(2, "0")} label="Squads in" />
+              <Meter icon={<Users size={14} />} value={`${settings.squadSize}v${settings.squadSize}`} label="Squad Size" />
+              <Meter icon={<Zap size={14} />} value={fee} label="Entry Pass" />
             </div>
           </div>
-          <figure className="poster">
-            <img src="/wipeout-poster.png" alt="WIPEOUT Free Fire Tournament Season 2 poster" />
-            <span className="poster-corner poster-corner-a" />
-            <span className="poster-corner poster-corner-b" />
-            <figcaption>
-              <Flame size={14} />
-              <span>DROP ZONE · BOOYAH OR NOTHING</span>
-            </figcaption>
+
+          <figure className="poster-card">
+            <div className="poster-frame">
+              <img src={posterSrc} alt={`${settings.heroBrand} ${settings.heroTitle} poster`} />
+              <div className="poster-overlay">
+                <strong>BOOYAH OR NOTHING</strong>
+                <span>{settings.heroSeason || "SEASON 2"}</span>
+              </div>
+            </div>
           </figure>
         </div>
       </section>
 
+      {/* ===== TICKER ===== */}
       <section className="ticker" aria-hidden="true">
         <div className="ticker-track">
-          {Array.from({ length: 2 }).map((_, copy) => (
+          {[0, 1].map((copy) => (
             <div key={copy}>
-              <span>WIPEOUT</span><span>FREE FIRE</span><span>SEASON 2</span><span>SQUAD UP</span><span>CUSTOM ROOM</span><span>POINTS LIVE</span>
+              {tickerList.map((item, idx) => (
+                <span key={`${copy}-${idx}`}>{item}</span>
+              ))}
             </div>
           ))}
         </div>
       </section>
 
-      <section className="section" id="rules">
-        <div className="section-head">
-          <span className="kicker">01 — KNOW THE DROP</span>
-          <h2>THE RULE BOOK</h2>
-          <p>Read this before your squad checks in. The organizer can update these rules from the admin panel.</p>
-        </div>
-        <div className="rules-grid">
-          <div className="rule-list">
-            {settings.rules.map((rule, index) => (
-              <article key={rule.id || index}>
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                <div>
-                  <h3>{rule.title}</h3>
-                  <p>{rule.text}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-          <aside className="notice-card">
-            <Radio size={18} />
-            <span className="kicker">ORGANIZER NOTICE</span>
-            <h3>Stay on comms.</h3>
-            <p>{settings.notice}</p>
-            <div className="notice-fee">
-              <small>ENTRY</small>
-              <strong>{fee}</strong>
-              <small>PER SQUAD</small>
+      {/* ===== SECTION 01: RULE BOOK (VISIBLE WHEN PDF UPLOADED IN ADMIN) ===== */}
+      {hasRulebookPdf && (
+        <section className="section" id="rules">
+          <div className="section-head row-head">
+            <div>
+              <span className="kicker">01 — TOURNAMENT BRIEFING</span>
+              <h2>RULE BOOK &amp; COMMS</h2>
+              <p>
+                Read the official tournament PDF rule book directly below before checking in. Updates from Tournament
+                Command appear live.
+              </p>
             </div>
-          </aside>
-        </div>
-      </section>
+            <div className="live-chip">
+              <FileText size={13} /> OFFICIAL PDF RULEBOOK
+            </div>
+          </div>
 
+          <div className="rules-layout">
+            <RulebookViewer settings={settings} />
+
+            <div className="rules-side">
+              <aside className="notice-card">
+                <div className="notice-card-head">
+                  <span className="kicker">
+                    <Radio size={13} /> ORGANIZER COMMS
+                  </span>
+                  <span className="pill pill-verified">LIVE</span>
+                </div>
+                <h3>Drop Intel &amp; Room Alerts</h3>
+                <p>{settings.notice}</p>
+                <div className="notice-fee">
+                  <small>ENTRY</small>
+                  <strong>{fee}</strong>
+                  <small>PER SQUAD</small>
+                </div>
+              </aside>
+
+              <div className="rule-list">
+                {settings.rules.map((rule, index) => (
+                  <article key={rule.id || index}>
+                    <span>{String(index + 1).padStart(2, "0")}</span>
+                    <div>
+                      <h3>{rule.title}</h3>
+                      <p>{rule.text}</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ===== LIVE POINTS TABLE ===== */}
       <section className="section section-standings" id="standings">
         <div className="section-head row-head">
           <div>
-            <span className="kicker">02 — THE CLIMB</span>
+            <span className="kicker">{hasRulebookPdf ? "02" : "01"} — LIVE LEADERBOARD</span>
             <h2>POINTS TABLE</h2>
-            <p>Organizer points and kills land here the moment they are saved. Highest points sit on top.</p>
+            <p>Booyahs, kills, and total points update live as the organizer scores each match.</p>
           </div>
-          <div className="live-chip"><span className="live-dot" /> LIVE STANDINGS</div>
+          <div className="live-chip">
+            <span className="live-dot green" /> LIVE STANDINGS
+          </div>
         </div>
 
         {top.length > 0 && (
           <div className="podium">
             {top.map((entry, index) => (
               <article className={`podium-card place-${index + 1}`} key={entry.id}>
-                <span className="podium-rank">{index === 0 ? <Crown size={16} /> : `#${index + 1}`}</span>
+                <span className="podium-rank">
+                  {index === 0 ? <Crown size={14} /> : null}
+                  <span>RANK #{index + 1}</span>
+                </span>
                 <strong>{entry.teamName}</strong>
                 <em>{Number(entry.points)} PTS</em>
-                <small>{Number(entry.kills)} kills · {entry.iglIgn || entry.iglName || "Squad"}</small>
+                <small>
+                  {Number(entry.booyahs || 0)} Booyahs · {Number(entry.kills || 0)} Kills ·{" "}
+                  {entry.iglIgn || entry.iglName || "Squad"}
+                </small>
               </article>
             ))}
           </div>
         )}
 
-        <div className="board">
-          <div className="board-head">
-            <span>Rank</span><span>Squad</span><span>Kills</span><span>Points</span>
+        <div className="board-wrap">
+          <div className="board-toolbar">
+            <span className="board-toolbar-label">{filteredBoard.length} Squads Listed</span>
+            <label className="search">
+              <Search size={14} />
+              <input
+                value={boardSearch}
+                onChange={(e) => setBoardSearch(e.target.value)}
+                placeholder="Search squad, IGL or slot..."
+                aria-label="Search points table"
+              />
+            </label>
           </div>
-          {leaderboard.length ? leaderboard.map((entry, index) => (
-            <div className={`board-row ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`} key={entry.id}>
-              <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
-              <span className="board-team">
-                <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
+
+          <div className="board">
+            <div className="board-head">
+              <span>Rank</span>
+              <span>Squad</span>
+              <span>Booyah</span>
+              <span>Kills</span>
+              <span>Points</span>
+            </div>
+
+            {filteredBoard.length ? (
+              filteredBoard.map((entry, index) => (
+                <div
+                  className={`board-row ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`}
+                  key={entry.id}
+                >
+                  <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="board-team">
+                    <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
+                    <span>
+                      <strong>
+                        {entry.teamName}
+                        {entry.slotLabel && <em className="slot-tag">{entry.slotLabel}</em>}
+                      </strong>
+                      <small>
+                        IGL: {entry.iglIgn || entry.iglName || "Registered Squad"} ·{" "}
+                        {entry.paymentStatus === "verified" ? "Verified" : entry.paymentStatus}
+                      </small>
+                    </span>
+                  </span>
+                  <span className="board-booyahs">{Number(entry.booyahs || 0)}</span>
+                  <span className="board-kills">{Number(entry.kills || 0)}</span>
+                  <span className="board-points">
+                    {Number(entry.points || 0)}
+                    <small>PTS</small>
+                  </span>
+                </div>
+              ))
+            ) : (
+              <div className="board-empty">
+                <Trophy size={24} />
+                <strong>{entries.length ? "NO MATCHING SQUAD" : "THE DROP ZONE IS OPEN"}</strong>
                 <span>
-                  <strong>{entry.teamName}</strong>
-                  <small>{entry.iglIgn || entry.iglName || "Registered squad"}</small>
+                  {entries.length
+                    ? "Try a different squad name or slot filter."
+                    : "First squad to check in claims Rank #01 on the standings board."}
                 </span>
-              </span>
-              <span className="board-kills">{Number(entry.kills || 0)}</span>
-              <span className="board-points">{Number(entry.points || 0)}<small>PTS</small></span>
-            </div>
-          )) : (
-            <div className="board-empty">
-              <Trophy size={28} />
-              <strong>THE LOBBY IS OPEN</strong>
-              <span>First squad to register takes the first line on this board.</span>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
+      {/* ===== SQUAD REGISTRATION ===== */}
       <section className="section" id="register">
         <div className="section-head">
-          <span className="kicker">03 — SQUAD CHECK-IN</span>
+          <span className="kicker">{hasRulebookPdf ? "03" : "02"} — SQUAD CHECK-IN</span>
           <h2>CLAIM YOUR DROP</h2>
-          <p>Fill the squad sheet, scan the payment QR, and send your entry. The form fields are set by the organizer.</p>
+          <p>
+            Fill out your squad roster, scan the payment QR, and upload your payment screenshot to confirm your slot.
+          </p>
         </div>
-        <RegisterForm settings={settings} onRegister={onRegister} />
+        <RegisterForm
+          settings={settings}
+          hasRulebookPdf={hasRulebookPdf}
+          supabaseConnected={supabaseConnected}
+          onRegister={onRegister}
+        />
       </section>
 
+      {/* ===== FOOTER ===== */}
       <footer className="footer">
         <a className="brand" href="#home">
-          <span className="brand-mark"><Swords size={16} /></span>
-          <span><strong>WIPEOUT</strong><small>SEASON 2</small></span>
+          <span className="brand-mark">
+            <Swords size={15} />
+          </span>
+          <span>
+            <strong>{settings.heroBrand || "WIPEOUT"}</strong>
+            <small>{settings.heroSeason || "SEASON 2"}</small>
+          </span>
         </a>
-        <p>Community tournament. Free Fire is a trademark of Garena.</p>
-        <button type="button" onClick={onOpenAdmin}>Organizer panel</button>
+        <p>Community Esports Tournament · Free Fire is a trademark of Garena.</p>
+        <button type="button" onClick={onOpenAdmin}>
+          <LockKeyhole size={13} /> Admin Panel
+        </button>
       </footer>
     </div>
   );
@@ -225,30 +385,43 @@ function PaymentMark({ settings, size }) {
   }
   const uri = buildPaymentUri(settings);
   if (uri) {
-    return <QRCodeSVG value={uri} size={size} level="M" includeMargin bgColor="#ffffff" fgColor="#14080c" aria-label={`UPI QR for ${formatFee(settings.entryFee)}`} />;
+    return (
+      <QRCodeSVG
+        value={uri}
+        size={size}
+        level="M"
+        includeMargin
+        bgColor="#ffffff"
+        fgColor="#0b0d14"
+        aria-label={`UPI QR for ${formatFee(settings.entryFee)}`}
+      />
+    );
   }
   return (
     <div className="qr-missing">
-      <Swords size={22} />
-      <span>QR GOES HERE</span>
+      <Swords size={20} />
+      <span>QR PENDING</span>
     </div>
   );
 }
 
-function RegisterForm({ settings, onRegister }) {
+function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister }) {
   const fileRef = useRef(null);
   const [screenshot, setScreenshot] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
   const [error, setError] = useState("");
   const [savedTeam, setSavedTeam] = useState("");
   const [busy, setBusy] = useState(false);
+
   const pay = needsPayment(settings);
   const rosterCount = settings.enabled.roster ? Math.max(0, settings.squadSize - 1) : 0;
+  const fee = formatFee(settings.entryFee);
 
   function onFile(event) {
     const file = event.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setError("Upload a PNG or JPG screenshot.");
+      setError("Please upload a PNG, JPG, or WEBP payment screenshot.");
       event.target.value = "";
       return;
     }
@@ -260,6 +433,9 @@ function RegisterForm({ settings, onRegister }) {
     setError("");
     setScreenshot(file);
     setSavedTeam("");
+    const reader = new FileReader();
+    reader.onload = () => setPreviewUrl(String(reader.result || ""));
+    reader.readAsDataURL(file);
   }
 
   async function onSubmit(event) {
@@ -267,7 +443,7 @@ function RegisterForm({ settings, onRegister }) {
     setError("");
     const form = event.currentTarget;
     if (!settings.registrationOpen) {
-      setError("Registration is closed right now.");
+      setError("Registration is paused by the organizer.");
       return;
     }
     if (!form.checkValidity()) {
@@ -275,9 +451,10 @@ function RegisterForm({ settings, onRegister }) {
       return;
     }
     if (pay && !screenshot) {
-      setError("Upload the payment screenshot after you scan the QR.");
+      setError("Upload your payment screenshot after scanning the QR.");
       return;
     }
+
     setBusy(true);
     const data = new FormData(form);
     try {
@@ -285,6 +462,7 @@ function RegisterForm({ settings, onRegister }) {
       settings.customFields.forEach((field) => {
         extras[field.id] = String(data.get(`extra-${field.id}`) || "").trim();
       });
+
       const entry = {
         id: crypto.randomUUID(),
         submittedAt: new Date().toISOString(),
@@ -301,20 +479,24 @@ function RegisterForm({ settings, onRegister }) {
         paymentScreenshotName: screenshot?.name || "",
         paymentScreenshotDataUrl: screenshot ? await compressImage(screenshot) : "",
         paymentStatus: pay ? "pending" : "verified",
+        slotLabel: "",
+        booyahs: 0,
         kills: 0,
         points: 0,
       };
-      const ok = onRegister(entry);
+
+      const ok = await onRegister(entry, screenshot);
       if (ok) {
         setSavedTeam(entry.teamName);
         form.reset();
         setScreenshot(null);
+        setPreviewUrl("");
         if (fileRef.current) fileRef.current.value = "";
       } else {
-        setError("This browser could not store the entry. Free some space and try again.");
+        setError("Could not save registration right now. Please try again.");
       }
     } catch {
-      setError("Could not read that screenshot. Try a smaller image.");
+      setError("Could not process that screenshot. Try a smaller image.");
     } finally {
       setBusy(false);
     }
@@ -323,9 +505,9 @@ function RegisterForm({ settings, onRegister }) {
   if (!settings.registrationOpen) {
     return (
       <div className="closed-card">
-        <Shield size={22} />
-        <h3>Registration is closed</h3>
-        <p>The organizer has paused new squads. Points already on the board stay live.</p>
+        <Shield size={24} />
+        <h3>REGISTRATION IS CURRENTLY CLOSED</h3>
+        <p>The organizer has locked new squad check-ins. Follow the live points table above.</p>
       </div>
     );
   }
@@ -334,30 +516,70 @@ function RegisterForm({ settings, onRegister }) {
     <div className="reg-layout">
       <form className="reg-form" onSubmit={onSubmit} noValidate>
         <div className="reg-top">
-          <span><span className="live-dot" /> SQUAD FORM</span>
-          <span>{fee} ENTRY</span>
+          <span>
+            <span className="live-dot green" /> SQUAD DEPLOYMENT FORM
+          </span>
+          <span>{fee} ENTRY PASS</span>
         </div>
 
         <fieldset>
-          <legend><span>01</span> Squad identity</legend>
+          <legend>
+            <span>01</span> Squad Identity &amp; IGL
+          </legend>
           <div className="fields">
-            <Field label={settings.labels.teamName} name="teamName" placeholder="Your squad name" required />
-            {settings.enabled.iglName && <Field label={settings.labels.iglName} name="iglName" placeholder="Captain's real name" required />}
-            {settings.enabled.iglUid && <Field label={settings.labels.iglUid} name="iglUid" placeholder="Numeric UID" inputMode="numeric" pattern="[0-9]{5,15}" required />}
-            {settings.enabled.iglIgn && <Field label={settings.labels.iglIgn} name="iglIgn" placeholder="In-game name" required />}
-            {settings.enabled.contact && <Field label={settings.labels.contact} name="contact" type="tel" placeholder="10-digit mobile" pattern="[6-9][0-9]{9}" required />}
+            <Field label={settings.labels.teamName} name="teamName" placeholder="e.g. APEX PREDATORS" required />
+            {settings.enabled.iglName && (
+              <Field label={settings.labels.iglName} name="iglName" placeholder="Captain full name" required />
+            )}
+            {settings.enabled.iglUid && (
+              <Field
+                label={settings.labels.iglUid}
+                name="iglUid"
+                placeholder="Numeric UID (5-15 digits)"
+                inputMode="numeric"
+                pattern="[0-9]{5,15}"
+                required
+              />
+            )}
+            {settings.enabled.iglIgn && (
+              <Field label={settings.labels.iglIgn} name="iglIgn" placeholder="Exact in-game name" required />
+            )}
+            {settings.enabled.contact && (
+              <Field
+                label={settings.labels.contact}
+                name="contact"
+                type="tel"
+                placeholder="10-digit WhatsApp / mobile"
+                pattern="[6-9][0-9]{9}"
+                required
+              />
+            )}
           </div>
         </fieldset>
 
         {rosterCount > 0 && (
           <fieldset>
-            <legend><span>02</span> Teammates</legend>
+            <legend>
+              <span>02</span> Teammates Roster
+            </legend>
             <div className="roster">
               {Array.from({ length: rosterCount }, (_, index) => (
                 <div className="roster-card" key={index}>
                   <b>P{String(index + 2).padStart(2, "0")}</b>
-                  <Field label={settings.labels.playerUid} name={`player${index + 2}Uid`} placeholder="UID" inputMode="numeric" pattern="[0-9]{5,15}" required />
-                  <Field label={settings.labels.playerIgn} name={`player${index + 2}Ign`} placeholder="In-game name" required />
+                  <Field
+                    label={settings.labels.playerUid}
+                    name={`player${index + 2}Uid`}
+                    placeholder="Free Fire UID"
+                    inputMode="numeric"
+                    pattern="[0-9]{5,15}"
+                    required
+                  />
+                  <Field
+                    label={settings.labels.playerIgn}
+                    name={`player${index + 2}Ign`}
+                    placeholder="In-game name"
+                    required
+                  />
                 </div>
               ))}
             </div>
@@ -366,7 +588,9 @@ function RegisterForm({ settings, onRegister }) {
 
         {settings.customFields.length > 0 && (
           <fieldset>
-            <legend><span>03</span> Extra details</legend>
+            <legend>
+              <span>03</span> Extra Details
+            </legend>
             <div className="fields">
               {settings.customFields.map((field) => (
                 <DynamicField key={field.id} field={field} />
@@ -376,67 +600,121 @@ function RegisterForm({ settings, onRegister }) {
         )}
 
         <fieldset>
-          <legend><span>{settings.customFields.length ? "04" : "03"}</span> Payment</legend>
+          <legend>
+            <span>{settings.customFields.length ? "04" : "03"}</span> Payment Verification
+          </legend>
           <div className="pay-box">
             <div className="qr-frame">
-              <PaymentMark settings={settings} size={156} />
+              <PaymentMark settings={settings} size={134} />
             </div>
             <div className="pay-copy">
               <span>SCAN TO PAY</span>
-              <strong>{fee}<small> / squad</small></strong>
+              <strong>
+                {fee}
+                <small> / squad</small>
+              </strong>
               <p>
                 {settings.qrDataUrl
-                  ? "Scan the organizer QR and pay the exact entry fee."
+                  ? "Scan the organizer QR and pay the exact squad entry fee."
                   : settings.upiId
-                    ? `UPI ${settings.upiId}`
-                    : "The organizer has not added a payment QR yet."}
+                    ? `UPI ID: ${settings.upiId}`
+                    : "No entry fee or QR configured right now."}
               </p>
             </div>
           </div>
+
           {pay && (
             <>
-              <input ref={fileRef} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={onFile} />
-              <button className={screenshot ? "upload ready" : "upload"} type="button" onClick={() => fileRef.current?.click()}>
-                {screenshot ? <CheckCircle2 size={18} /> : <Upload size={18} />}
+              <input
+                ref={fileRef}
+                className="sr-only"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={onFile}
+              />
+              <button
+                className={screenshot ? "upload ready" : "upload"}
+                type="button"
+                onClick={() => fileRef.current?.click()}
+              >
+                {screenshot ? <CheckCircle2 size={17} /> : <Upload size={17} />}
                 <span>
-                  <strong>{screenshot ? screenshot.name : "Upload payment screenshot"}</strong>
-                  <small>PNG or JPG · max 5 MB</small>
+                  <strong>{screenshot ? screenshot.name : "Upload Payment Screenshot"}</strong>
+                  <small>PNG, JPG or WEBP · Max 5 MB</small>
                 </span>
               </button>
+              {previewUrl && (
+                <div className="shot-preview-inline">
+                  <img src={previewUrl} alt="Selected payment screenshot preview" />
+                </div>
+              )}
             </>
           )}
         </fieldset>
 
-        {error && <div className="alert bad" role="alert"><X size={15} /> {error}</div>}
+        {error && (
+          <div className="alert bad" role="alert">
+            <X size={15} /> <span>{error}</span>
+          </div>
+        )}
+
         {savedTeam && (
           <div className="alert good" role="status">
-            <CheckCircle2 size={16} />
-            <span><strong>{savedTeam} is in.</strong> The organizer can see this squad in the admin panel.</span>
+            <CheckCircle2 size={15} />
+            <span>
+              <strong>{savedTeam} locked in!</strong> Your squad now appears on the live leaderboard and in Tournament
+              Command.
+            </span>
           </div>
         )}
 
         <div className="reg-foot">
-          <p><Shield size={14} /> Saved in this browser for the organizer on this device.</p>
+          <p>
+            <Shield size={13} />{" "}
+            {supabaseConnected
+              ? "Cloud-synced directly to WIPEOUT Supabase backend."
+              : "Saved locally in this browser (connect Supabase in Admin for multi-device sync)."}
+          </p>
           <button className="btn-fire" type="submit" disabled={busy}>
-            {busy ? "Saving squad…" : "Submit registration"} <ArrowRight size={15} />
+            {busy ? "Deploying Squad..." : "Submit Squad Entry"} <ArrowRight size={14} />
           </button>
         </div>
       </form>
 
       <aside className="reg-side">
         <div className="pass-card">
-          <div className="pass-top"><span>ENTRY PASS</span><BadgeCheck size={16} /></div>
+          <div className="pass-top">
+            <span>SQUAD PASS</span>
+            <BadgeCheck size={15} />
+          </div>
           <strong>{fee}</strong>
-          <small>{settings.squadSize} PLAYERS · ONE SQUAD</small>
-          <p>One payment covers the full lineup on the form.</p>
+          <small>
+            {settings.squadSize} PLAYERS · {settings.heroSeason || "SEASON 2"}
+          </small>
+          <p>One entry payment covers your entire registered squad lineup.</p>
         </div>
+
         <div className="check-card">
-          <span className="kicker">BEFORE YOU DROP</span>
-          <p><CheckCircle2 size={14} /> UIDs ready for every player</p>
-          <p><CheckCircle2 size={14} /> IGL contact is active</p>
-          <p><CheckCircle2 size={14} /> Pay exactly {fee}</p>
-          <p><CheckCircle2 size={14} /> Screenshot is readable</p>
-          <a href="#rules">Read the rule book <ChevronDown size={14} /></a>
+          <span className="kicker">PRE-DROP CHECKLIST</span>
+          <p>
+            <CheckCircle2 size={13} /> Valid Free Fire UIDs for all players
+          </p>
+          <p>
+            <CheckCircle2 size={13} /> Active IGL phone / WhatsApp
+          </p>
+          <p>
+            <CheckCircle2 size={13} /> Exact {fee} payment screenshot
+          </p>
+          {hasRulebookPdf && (
+            <>
+              <p>
+                <CheckCircle2 size={13} /> Official PDF Rule Book reviewed
+              </p>
+              <a href="#rules">
+                Open Rule Book PDF <ChevronDown size={13} />
+              </a>
+            </>
+          )}
         </div>
       </aside>
     </div>
@@ -446,7 +724,10 @@ function RegisterForm({ settings, onRegister }) {
 function Field({ label, name, type = "text", required = false, ...props }) {
   return (
     <label className="field">
-      <span>{label}{required && <i>*</i>}</span>
+      <span>
+        {label}
+        {required && <i>*</i>}
+      </span>
       <input name={name} type={type} required={required} {...props} />
     </label>
   );
@@ -454,19 +735,37 @@ function Field({ label, name, type = "text", required = false, ...props }) {
 
 function DynamicField({ field }) {
   const name = `extra-${field.id}`;
-  const options = String(field.options || "").split(",").map((item) => item.trim()).filter(Boolean);
+  const options = String(field.options || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
   return (
     <label className="field">
-      <span>{field.label}{field.required && <i>*</i>}</span>
+      <span>
+        {field.label}
+        {field.required && <i>*</i>}
+      </span>
       {field.type === "textarea" ? (
         <textarea name={name} placeholder={field.placeholder || ""} required={Boolean(field.required)} rows={3} />
       ) : field.type === "select" ? (
         <select name={name} required={Boolean(field.required)} defaultValue="">
-          <option value="" disabled>{field.placeholder || "Select"}</option>
-          {options.map((option) => <option key={option} value={option}>{option}</option>)}
+          <option value="" disabled>
+            {field.placeholder || "Select an option"}
+          </option>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
         </select>
       ) : (
-        <input name={name} type={field.type === "number" || field.type === "tel" ? field.type : "text"} placeholder={field.placeholder || ""} required={Boolean(field.required)} />
+        <input
+          name={name}
+          type={field.type === "number" || field.type === "tel" ? field.type : "text"}
+          placeholder={field.placeholder || ""}
+          required={Boolean(field.required)}
+        />
       )}
     </label>
   );
