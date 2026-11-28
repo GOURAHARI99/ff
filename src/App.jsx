@@ -25,7 +25,6 @@ export default function App() {
   );
   const [storageError, setStorageError] = useState(entryState.error);
   const [session, setSession] = useState(null);
-  const [localBypass, setLocalBypass] = useState(() => sessionStorage.getItem("wipeout-local-admin") === "1");
   const [supabaseConnected, setSupabaseConnected] = useState(isSupabaseConfigured);
 
   const syncFromCloud = useCallback(async () => {
@@ -167,20 +166,13 @@ export default function App() {
       await supabase.auth.signOut().catch(() => {});
     }
     sessionStorage.removeItem("wipeout-local-admin");
-    setLocalBypass(false);
     setSession(null);
   }
 
   function handleAuthSuccess(nextSession) {
-    setSession(nextSession);
-    setLocalBypass(false);
     sessionStorage.removeItem("wipeout-local-admin");
+    setSession(nextSession);
     syncFromCloud();
-  }
-
-  function handleEnterLocalMode() {
-    sessionStorage.setItem("wipeout-local-admin", "1");
-    setLocalBypass(true);
   }
 
   return view === "admin" ? (
@@ -189,9 +181,7 @@ export default function App() {
       entries={entryState.entries}
       storageError={storageError}
       session={session}
-      localBypass={localBypass}
       onAuthSuccess={handleAuthSuccess}
-      onEnterLocalMode={handleEnterLocalMode}
       onSignOut={handleSignOut}
       onSaveSettings={persistSettings}
       onUpdateEntry={handleUpdateEntry}

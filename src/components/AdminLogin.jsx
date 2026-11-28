@@ -10,21 +10,15 @@ import {
   Mail,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
-  Wrench,
 } from "lucide-react";
 import {
   getSupabase,
-  getSupabaseConfig,
   isAdminEmailAllowed,
   isSupabaseConfigured,
-  saveSupabaseRuntimeConfig,
 } from "../lib/supabaseClient";
 
-export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) {
-  const initialCfg = getSupabaseConfig();
-  const [configured, setConfigured] = useState(isSupabaseConfigured);
-  const [showSetup, setShowSetup] = useState(!isSupabaseConfigured());
+export default function AdminLogin({ onAuthSuccess, onExit }) {
+  const configured = isSupabaseConfigured();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -33,9 +27,6 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
-  const [supaUrl, setSupaUrl] = useState(initialCfg.url);
-  const [supaKey, setSupaKey] = useState(initialCfg.anonKey);
-
   async function handleLogin(event) {
     event.preventDefault();
     setError("");
@@ -43,13 +34,12 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
 
     const supabase = getSupabase();
     if (!supabase) {
-      setError("Connect your Supabase URL and Anon Key first, or use Local Preview Mode below.");
-      setShowSetup(true);
+      setError("Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env and restart the dev server.");
       return;
     }
 
     if (!email.trim() || !password) {
-      setError("Enter both admin email and password.");
+      setError("Enter your Supabase admin email and password.");
       return;
     }
 
@@ -68,7 +58,7 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
       const signedEmail = data?.user?.email || email.trim();
       if (!isAdminEmailAllowed(signedEmail)) {
         await supabase.auth.signOut();
-        setError("This account is authenticated, but its email is not in VITE_ADMIN_EMAILS.");
+        setError("This account is authenticated, but its email is not authorized in VITE_ADMIN_EMAILS.");
         return;
       }
 
@@ -85,11 +75,11 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
     setInfo("");
     const supabase = getSupabase();
     if (!supabase) {
-      setError("Connect Supabase first to send a password reset email.");
+      setError("Supabase is not configured in .env.");
       return;
     }
     if (!email.trim()) {
-      setError("Type your admin email above first, then click Forgot Password.");
+      setError("Enter your admin email above first, then click Forgot Password.");
       return;
     }
     setBusy(true);
@@ -109,23 +99,6 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
     }
   }
 
-  function handleSaveSupabaseConfig(event) {
-    event.preventDefault();
-    setError("");
-    setInfo("");
-    if (!supaUrl.trim().startsWith("http") || supaKey.trim().length < 20) {
-      setError("Enter a valid Supabase Project URL (https://...) and Anon Key.");
-      return;
-    }
-    saveSupabaseRuntimeConfig(supaUrl, supaKey);
-    const ok = isSupabaseConfigured();
-    setConfigured(ok);
-    if (ok) {
-      setShowSetup(false);
-      setInfo("Supabase connected! Sign in with your Supabase Auth admin email and password.");
-    }
-  }
-
   return (
     <div className="login-screen">
       <div className="login-topbar">
@@ -134,7 +107,7 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
         </button>
         <span className={`status-pill ${configured ? "ok" : "warn"}`}>
           <Database size={13} />
-          {configured ? "Supabase Auth Ready" : "Supabase Setup Needed"}
+          {configured ? "Supabase Auth Active" : "Env Config Missing"}
         </span>
       </div>
 
@@ -144,8 +117,7 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
         </span>
         <h1>ADMIN LOGIN</h1>
         <p>
-          Sign in with your <strong>Supabase Auth</strong> organizer account to manage registrations, points, hero
-          branding, payment QR, and upload the official PDF Rule Book.
+          Sign in with the admin email and password configured in your <strong>Supabase Auth</strong> users.
         </p>
 
         <form onSubmit={handleLogin}>
@@ -157,7 +129,7 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="organizer@wipeout.gg"
+                placeholder="admin@example.com"
                 autoComplete="email"
                 required
               />
@@ -201,12 +173,12 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
             </div>
           )}
 
-          <button className="btn-fire" type="submit" disabled={busy}>
+          <button className="btn-fire" type="submit" disabled={busy || !configured}>
             <KeyRound size={16} />
             {busy ? "Authenticating..." : "Sign In via Supabase"}
           </button>
 
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, gap: 8 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginTop: 12 }}>
             <button
               type="button"
               onClick={handleResetPassword}
@@ -214,92 +186,15 @@ export default function AdminLogin({ onAuthSuccess, onEnterLocalMode, onExit }) 
                 border: 0,
                 background: "transparent",
                 color: "#9ca3af",
-                fontSize: 13,
+                fontSize: 12.5,
                 padding: 0,
                 textDecoration: "underline",
               }}
             >
               Forgot password?
             </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSetup((prev) => !prev)}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                border: 0,
-                background: "transparent",
-                color: "#ffb800",
-                fontSize: 13,
-                fontWeight: 600,
-                padding: 0,
-              }}
-            >
-              <Wrench size={13} />
-              {showSetup ? "Hide Supabase Config" : "Configure Supabase"}
-            </button>
           </div>
         </form>
-
-        {showSetup && (
-          <form
-            onSubmit={handleSaveSupabaseConfig}
-            style={{
-              marginTop: 18,
-              paddingTop: 16,
-              borderTop: "1px solid rgba(255,255,255,0.12)",
-            }}
-          >
-            <span className="kicker" style={{ marginBottom: 8 }}>
-              <Database size={13} /> CONNECT SUPABASE PROJECT
-            </span>
-            <p style={{ fontSize: 12.5, marginBottom: 10 }}>
-              Set <code>VITE_SUPABASE_URL</code> &amp; <code>VITE_SUPABASE_ANON_KEY</code> in <code>.env.local</code>,
-              or paste them here. Run <code>supabase/schema.sql</code> in Supabase SQL Editor and create an admin user
-              in <strong>Authentication → Users</strong>.
-            </p>
-            <label style={{ margin: "8px 0" }}>
-              <span>Supabase Project URL</span>
-              <input
-                type="url"
-                value={supaUrl}
-                onChange={(e) => setSupaUrl(e.target.value)}
-                placeholder="https://xyzcompany.supabase.co"
-              />
-            </label>
-            <label style={{ margin: "8px 0" }}>
-              <span>Supabase Anon / Publishable Key</span>
-              <input
-                type="text"
-                value={supaKey}
-                onChange={(e) => setSupaKey(e.target.value)}
-                placeholder="eyJhbGciOi... or sb_publishable_..."
-              />
-            </label>
-            <button type="submit" className="btn-ghost" style={{ minHeight: 40 }}>
-              Save Supabase Connection
-            </button>
-          </form>
-        )}
-
-        {!configured && (
-          <div
-            style={{
-              marginTop: 16,
-              paddingTop: 14,
-              borderTop: "1px solid rgba(255,255,255,0.1)",
-            }}
-          >
-            <button type="button" className="btn-gold" onClick={onEnterLocalMode} style={{ width: "100%", minHeight: 42 }}>
-              <Sparkles size={15} /> Preview Admin Console (Offline Local Mode)
-            </button>
-            <small className="muted" style={{ display: "block", marginTop: 8, textAlign: "center" }}>
-              Offline mode saves changes in this browser only until you connect Supabase.
-            </small>
-          </div>
-        )}
       </div>
     </div>
   );

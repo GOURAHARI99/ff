@@ -53,9 +53,7 @@ export default function AdminPage({
   entries,
   storageError,
   session,
-  localBypass,
   onAuthSuccess,
-  onEnterLocalMode,
   onSignOut,
   onSaveSettings,
   onUpdateEntry,
@@ -66,16 +64,10 @@ export default function AdminPage({
   const [tab, setTab] = useState("entries");
   const [saveBanner, setSaveBanner] = useState("");
 
-  const isAuthed = Boolean(session?.user) || localBypass;
+  const isAuthed = Boolean(session?.user);
 
   if (!isAuthed) {
-    return (
-      <AdminLogin
-        onAuthSuccess={onAuthSuccess}
-        onEnterLocalMode={onEnterLocalMode}
-        onExit={onExit}
-      />
-    );
+    return <AdminLogin onAuthSuccess={onAuthSuccess} onExit={onExit} />;
   }
 
   async function saveWithToast(nextSettings, label = "Saved") {
@@ -99,11 +91,7 @@ export default function AdminPage({
             <Crown size={18} />
             <div>
               <strong>TOURNAMENT COMMAND CONSOLE</strong>
-              <small>
-                {session?.user?.email
-                  ? `Supabase Auth: ${session.user.email}`
-                  : "Offline Local Mode (Browser Storage)"}
-              </small>
+              <small>Supabase Auth: {session?.user?.email}</small>
             </div>
           </div>
 
