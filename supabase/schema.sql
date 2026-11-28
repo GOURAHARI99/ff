@@ -1,6 +1,6 @@
 -- ============================================================================
 -- WIPEOUT SEASON 2 — FREE FIRE TOURNAMENT SUPABASE SCHEMA
--- Run this in your Supabase SQL Editor (https://supabase.com/dashboard)
+-- Run this ENTIRE script in Supabase SQL Editor (https://supabase.com/dashboard)
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS public.wipeout_registrations (
 -- Enable Row Level Security
 ALTER TABLE public.wipeout_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wipeout_registrations ENABLE ROW LEVEL SECURITY;
+
+-- Table-level privileges required by PostgREST before RLS policies are evaluated
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON TABLE public.wipeout_settings TO anon;
+GRANT ALL ON TABLE public.wipeout_settings TO authenticated, service_role;
+GRANT SELECT, INSERT ON TABLE public.wipeout_registrations TO anon;
+GRANT ALL ON TABLE public.wipeout_registrations TO authenticated, service_role;
 
 -- Policies for wipeout_settings
 DROP POLICY IF EXISTS "Public can read tournament settings" ON public.wipeout_settings;
@@ -108,3 +115,18 @@ CREATE POLICY "Authenticated admins manage all wipeout assets"
   TO authenticated
   USING (bucket_id = 'wipeout-assets')
   WITH CHECK (bucket_id = 'wipeout-assets');
+
+-- 4. ENABLE REALTIME UPDATES FOR LIVE SYNC BETWEEN ADMIN & PUBLIC UI
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.wipeout_settings;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.wipeout_registrations;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;

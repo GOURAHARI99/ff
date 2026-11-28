@@ -52,18 +52,46 @@ export function defaultSettings() {
     heroTitle: "FREE FIRE TOURNAMENT",
     heroSeason: "SEASON 2",
     heroTagline: "",
+    brandSubtitle: "FREE FIRE · SEASON 2",
+    navCtaText: "Enter Squad",
     liveBadgeText: "BATTLE ROYALE · BR SQUAD",
+    openBadgeText: "REGISTRATION OPEN",
+    closedBadgeText: "REGISTRATION CLOSED",
+    heroPrimaryCta: "Register Squad",
+    heroRulesCta: "Rule Book PDF",
+    heroBoardCta: "Points Table",
+    posterCaption: "BOOYAH OR NOTHING",
     prizePool: "",
     matchSchedule: "BERMUDA · PURGATORY · KALAHARI",
     maxSlots: 48,
     posterDataUrl: "",
+    showTicker: true,
     tickerItems: DEFAULT_TICKER,
     entryFee: 60,
     upiId: initialUpi(),
     qrDataUrl: "",
+    paymentInstruction: "Scan the organizer QR and pay the exact squad entry fee.",
     squadSize: 4,
     registrationOpen: true,
+    closedTitle: "REGISTRATION IS CURRENTLY CLOSED",
+    closedMessage: "The organizer has locked new squad check-ins. Follow the live points table above.",
+    rulesTitle: "RULE BOOK & COMMS",
+    rulesSubtitle:
+      "Read the official tournament PDF rule book directly below before checking in. Updates from Tournament Command appear live.",
+    noticeTitle: "Drop Intel & Room Alerts",
     notice: "Room ID, password, match time, and official drop alerts land here directly from Tournament Command.",
+    boardTitle: "POINTS TABLE",
+    boardSubtitle: "Booyahs, kills, and total points update live as the organizer scores each match.",
+    showPodium: true,
+    regTitle: "CLAIM YOUR DROP",
+    regSubtitle:
+      "Fill out your squad roster, scan the payment QR, and upload your payment screenshot to confirm your slot.",
+    checklistItems: [
+      "Valid Free Fire UIDs for all players",
+      "Active IGL phone / WhatsApp",
+      "Exact squad entry payment screenshot",
+    ],
+    footerText: "Community Esports Tournament · Free Fire is a trademark of Garena.",
     rulebookPdfUrl: "",
     rulebookPdfName: "",
     rulebookPdfSize: 0,
@@ -107,11 +135,20 @@ export function normalizeSettings(saved) {
     heroTitle: String(saved.heroTitle || base.heroTitle),
     heroSeason: String(saved.heroSeason || base.heroSeason),
     heroTagline: String(saved.heroTagline ?? base.heroTagline),
+    brandSubtitle: String(saved.brandSubtitle ?? base.brandSubtitle),
+    navCtaText: String(saved.navCtaText || base.navCtaText),
     liveBadgeText: String(saved.liveBadgeText || base.liveBadgeText),
+    openBadgeText: String(saved.openBadgeText || base.openBadgeText),
+    closedBadgeText: String(saved.closedBadgeText || base.closedBadgeText),
+    heroPrimaryCta: String(saved.heroPrimaryCta || base.heroPrimaryCta),
+    heroRulesCta: String(saved.heroRulesCta || base.heroRulesCta),
+    heroBoardCta: String(saved.heroBoardCta || base.heroBoardCta),
+    posterCaption: String(saved.posterCaption ?? base.posterCaption),
     prizePool: String(saved.prizePool ?? base.prizePool),
     matchSchedule: String(saved.matchSchedule ?? base.matchSchedule),
     maxSlots: clamp(saved.maxSlots ?? base.maxSlots, 4, 200),
     posterDataUrl: typeof saved.posterDataUrl === "string" ? saved.posterDataUrl : "",
+    showTicker: saved.showTicker !== false,
     tickerItems:
       Array.isArray(saved.tickerItems) && saved.tickerItems.length
         ? saved.tickerItems.map((item) => String(item)).filter(Boolean)
@@ -119,9 +156,24 @@ export function normalizeSettings(saved) {
     entryFee: Math.max(0, Math.round(Number(saved.entryFee ?? base.entryFee) || 0)),
     upiId: String(saved.upiId ?? base.upiId).trim(),
     qrDataUrl: typeof saved.qrDataUrl === "string" ? saved.qrDataUrl : "",
+    paymentInstruction: String(saved.paymentInstruction ?? base.paymentInstruction),
     squadSize: clamp(saved.squadSize ?? base.squadSize, 1, 6),
     registrationOpen: saved.registrationOpen !== false,
+    closedTitle: String(saved.closedTitle || base.closedTitle),
+    closedMessage: String(saved.closedMessage ?? base.closedMessage),
+    rulesTitle: String(saved.rulesTitle || base.rulesTitle),
+    rulesSubtitle: String(saved.rulesSubtitle ?? base.rulesSubtitle),
+    noticeTitle: String(saved.noticeTitle || base.noticeTitle),
     notice: String(saved.notice ?? base.notice),
+    boardTitle: String(saved.boardTitle || base.boardTitle),
+    boardSubtitle: String(saved.boardSubtitle ?? base.boardSubtitle),
+    showPodium: saved.showPodium !== false,
+    regTitle: String(saved.regTitle || base.regTitle),
+    regSubtitle: String(saved.regSubtitle ?? base.regSubtitle),
+    checklistItems: Array.isArray(saved.checklistItems)
+      ? saved.checklistItems.map((item) => String(item)).filter(Boolean)
+      : base.checklistItems,
+    footerText: String(saved.footerText ?? base.footerText),
     rulebookPdfUrl: typeof saved.rulebookPdfUrl === "string" ? saved.rulebookPdfUrl : "",
     rulebookPdfName: typeof saved.rulebookPdfName === "string" ? saved.rulebookPdfName : "",
     rulebookPdfSize: Number(saved.rulebookPdfSize || 0),
@@ -298,11 +350,11 @@ export async function createCloudEntry(entry, screenshotFile = null) {
     submitted_at: entry.submittedAt || new Date().toISOString(),
   };
 
-  const { data, error } = await supabase.from("wipeout_registrations").insert(row).select("*").single();
+  const { data, error } = await supabase.from("wipeout_registrations").insert(row).select("*").maybeSingle();
   if (error) {
-    return { entry: { ...entry, paymentScreenshotDataUrl: screenshotUrl }, mode: "local", error: error.message };
+    return { entry: { ...entry, paymentScreenshotDataUrl: screenshotUrl }, mode: "error", error: error.message };
   }
-  return { entry: dbRowToEntry(data), mode: "supabase", error: "" };
+  return { entry: data ? dbRowToEntry(data) : { ...entry, paymentScreenshotDataUrl: screenshotUrl }, mode: "supabase", error: "" };
 }
 
 export async function updateCloudEntry(id, changes) {

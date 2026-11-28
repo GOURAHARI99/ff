@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import PublicPage from "./PublicPage.jsx";
 import AdminPage from "./AdminPage.jsx";
 import { getSupabase, isAdminEmailAllowed, isSupabaseConfigured } from "./lib/supabaseClient";
@@ -27,21 +27,25 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [supabaseConnected, setSupabaseConnected] = useState(isSupabaseConfigured);
 
+  const settingsTimerRef = useRef(null);
+  const latestSettingsRef = useRef(settings);
+
   const syncFromCloud = useCallback(async () => {
     setSupabaseConnected(isSupabaseConfigured());
     if (!isSupabaseConfigured()) return;
 
     const [settingsRes, entriesRes] = await Promise.all([fetchCloudSettings(), fetchCloudEntries()]);
     if (settingsRes.data) {
+      latestSettingsRef.current = settingsRes.data;
       setSettings(settingsRes.data);
     }
     if (entriesRes.data) {
       setEntryState({ entries: entriesRes.data, error: "" });
     }
     if (settingsRes.error && settingsRes.error !== "not_configured") {
-      setStorageError(`Supabase settings sync warning: ${settingsRes.error}`);
+      setStorageError(`Supabase settings sync failed: ${settingsRes.error}`);
     } else if (entriesRes.error && entriesRes.error !== "not_configured") {
-      setStorageError(`Supabase standings sync warning: ${entriesRes.error}`);
+      setStorageError(`Supabase registrations sync failed: ${entriesRes.error}`);
     } else {
       setStorageError("");
     }
@@ -49,6 +53,15 @@ export default function App() {
 
   useEffect(() => {
     syncFromCloud();
+  }, [syncFromCloud]);
+
+  // Re-sync when returning to tab or switching between Admin and Public view
+  useEffect(() => {
+    function onFocus() {
+      syncFromCloud();
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [syncFromCloud]);
 
   useEffect(() => {
@@ -74,9 +87,38 @@ export default function App() {
       }
     });
 
+    // Live Realtime sync across Admin Panel and Public UI
+    const channel = supabase
+      .channel("wipeout-live-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "wipeout_settings" },
+        () => {
+          fetchCloudSettings().then((res) => {
+            if (mounted && res.data) {
+              latestSettingsRef.current = res.data;
+              setSettings(res.data);
+            }
+          });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "wipeout_registrations" },
+        () => {
+          fetchCloudEntries().then((res) => {
+            if (mounted && res.data) {
+              setEntryState({ entries: res.data, error: "" });
+            }
+          });
+        },
+      )
+      .subscribe();
+
     return () => {
       mounted = false;
       listener?.subscription?.unsubscribe();
+      supabase.removeChannel(channel);
     };
   }, [supabaseConnected]);
 
@@ -97,66 +139,109 @@ export default function App() {
     document.body.classList.toggle("admin-mode", view === "admin");
   }, [view]);
 
-  async function persistSettings(next) {
-    try {
-      writeSettings(next);
-      setSettings(next);
-      const res = await saveCloudSettings(next);
+  function flushCloudSettings(target) {
+    return saveCloudSettings(target).then((res) => {
       if (!res.ok && res.error) {
         setStorageError(`Saved locally, but Supabase sync failed: ${res.error}`);
-        return { ok: true, mode: "local" };
+      } else {
+        setStorageError("");
       }
-      setStorageError("");
       return res;
+    });
+  }
+
+  async function persistSettings(next, immediate = false) {
+    try {
+      latestSettingsRef.current = next;
+      writeSettings(next);
+      setSettings(next);
+
+      if (settingsTimerRef.current) {
+        clearTimeout(settingsTimerRef.current);
+      }
+
+      if (immediate) {
+        return await flushCloudSettings(next);
+      }
+
+      return await new Promise((resolve) => {
+        settingsTimerRef.current = setTimeout(async () => {
+          const res = await flushCloudSettings(latestSettingsRef.current);
+          resolve(res);
+        }, 320);
+      });
     } catch {
       setStorageError("Could not save settings. An uploaded image may exceed browser storage limits.");
-      return { ok: false, mode: "local" };
+      return { ok: false, mode: "local", error: "Browser storage error" };
     }
   }
 
-  function persistEntriesLocal(next) {
+  function persistEntriesLocal(updater) {
     try {
-      writeEntries(next);
-      setEntryState({ entries: next, error: "" });
-      setStorageError("");
-      return true;
+      let nextList = [];
+      setEntryState((prev) => {
+        nextList = typeof updater === "function" ? updater(prev.entries) : updater;
+        writeEntries(nextList);
+        return { entries: nextList, error: "" };
+      });
+      return { ok: true, entries: nextList };
     } catch {
       setStorageError("Could not save registrations in this browser.");
-      return false;
+      return { ok: false, entries: [] };
     }
   }
 
   async function handleRegister(entry, screenshotFile) {
     const res = await createCloudEntry(entry, screenshotFile);
-    const savedEntry = res.entry || entry;
-    const next = [savedEntry, ...entryState.entries];
-    const ok = persistEntriesLocal(next);
-    if (res.error && res.error !== "not_configured") {
-      setStorageError(`Squad saved locally (Supabase insert note: ${res.error})`);
+    if (res.mode === "error") {
+      setStorageError(`Registration could not sync to Supabase: ${res.error}`);
+      return { ok: false, error: res.error };
     }
-    return ok;
+    const savedEntry = res.entry || entry;
+    const localRes = persistEntriesLocal((prev) => [
+      savedEntry,
+      ...prev.filter((item) => item.id !== savedEntry.id),
+    ]);
+    setStorageError("");
+    return { ok: localRes.ok, error: "" };
   }
 
   async function handleUpdateEntry(id, changes) {
-    const next = entryState.entries.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry));
-    persistEntriesLocal(next);
+    persistEntriesLocal((prev) =>
+      prev.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)),
+    );
     const res = await updateCloudEntry(id, changes);
     if (!res.ok && res.error) {
       setStorageError(`Updated locally, Supabase sync failed: ${res.error}`);
+    } else {
+      setStorageError("");
     }
   }
 
   async function handleDeleteEntry(id) {
-    const next = entryState.entries.filter((entry) => entry.id !== id);
-    persistEntriesLocal(next);
+    persistEntriesLocal((prev) => prev.filter((entry) => entry.id !== id));
     const res = await deleteCloudEntry(id);
     if (!res.ok && res.error) {
       setStorageError(`Deleted locally, Supabase sync failed: ${res.error}`);
+    } else {
+      setStorageError("");
     }
   }
 
   function openAdmin() {
     setView("admin");
+    syncFromCloud();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function exitAdmin() {
+    if (settingsTimerRef.current) {
+      clearTimeout(settingsTimerRef.current);
+      settingsTimerRef.current = null;
+      flushCloudSettings(latestSettingsRef.current);
+    }
+    setView("public");
+    syncFromCloud();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -184,10 +269,11 @@ export default function App() {
       onAuthSuccess={handleAuthSuccess}
       onSignOut={handleSignOut}
       onSaveSettings={persistSettings}
+      onAddEntry={(entry) => handleRegister(entry, null)}
       onUpdateEntry={handleUpdateEntry}
       onDeleteEntry={handleDeleteEntry}
       onSyncNow={syncFromCloud}
-      onExit={() => setView("public")}
+      onExit={exitAdmin}
     />
   ) : (
     <PublicPage

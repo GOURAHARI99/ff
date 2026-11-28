@@ -64,7 +64,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
             </span>
             <span>
               <strong>{settings.heroBrand || "WIPEOUT"}</strong>
-              <small>FREE FIRE · {settings.heroSeason || "SEASON 2"}</small>
+              <small>{settings.brandSubtitle || `FREE FIRE · ${settings.heroSeason || "SEASON 2"}`}</small>
             </span>
           </a>
 
@@ -87,7 +87,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
           <div className="nav-actions-right">
             <a className="nav-cta" href="#register">
-              Enter Squad <ArrowRight size={14} />
+              {settings.navCtaText || "Enter Squad"} <ArrowRight size={14} />
             </a>
             <button
               className="nav-burger"
@@ -110,7 +110,9 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
           <div className="hero-copy">
             <div className="live-chip">
               <span className={`live-dot ${settings.registrationOpen ? "green" : ""}`} />
-              {settings.registrationOpen ? "REGISTRATION OPEN" : "REGISTRATION CLOSED"}
+              {settings.registrationOpen
+                ? settings.openBadgeText || "REGISTRATION OPEN"
+                : settings.closedBadgeText || "REGISTRATION CLOSED"}
               <i />
               {settings.liveBadgeText || "BATTLE ROYALE · BR SQUAD"}
             </div>
@@ -138,15 +140,15 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
             <div className="hero-actions">
               <a className="btn-fire" href="#register">
-                Register Squad <ArrowRight size={15} />
+                {settings.heroPrimaryCta || "Register Squad"} <ArrowRight size={15} />
               </a>
               {hasRulebookPdf && (
                 <a className="btn-ghost" href="#rules">
-                  <FileText size={14} /> Rule Book PDF
+                  <FileText size={14} /> {settings.heroRulesCta || "Rule Book PDF"}
                 </a>
               )}
               <a className="btn-ghost" href="#standings">
-                <Trophy size={14} /> Points Table
+                <Trophy size={14} /> {settings.heroBoardCta || "Points Table"}
               </a>
             </div>
 
@@ -160,7 +162,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
             <div className="poster-frame">
               <img src={posterSrc} alt={`${settings.heroBrand} ${settings.heroTitle} poster`} />
               <div className="poster-overlay">
-                <strong>BOOYAH OR NOTHING</strong>
+                <strong>{settings.posterCaption || "BOOYAH OR NOTHING"}</strong>
                 <span>{settings.heroSeason || "SEASON 2"}</span>
               </div>
             </div>
@@ -169,17 +171,19 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
       </section>
 
       {/* ===== TICKER ===== */}
-      <section className="ticker" aria-hidden="true">
-        <div className="ticker-track">
-          {[0, 1].map((copy) => (
-            <div key={copy}>
-              {tickerList.map((item, idx) => (
-                <span key={`${copy}-${idx}`}>{item}</span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
+      {settings.showTicker !== false && (
+        <section className="ticker" aria-hidden="true">
+          <div className="ticker-track">
+            {[0, 1].map((copy) => (
+              <div key={copy}>
+                {tickerList.map((item, idx) => (
+                  <span key={`${copy}-${idx}`}>{item}</span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ===== SECTION 01: RULE BOOK (VISIBLE WHEN PDF UPLOADED IN ADMIN) ===== */}
       {hasRulebookPdf && (
@@ -187,11 +191,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
           <div className="section-head row-head">
             <div>
               <span className="kicker">01 — TOURNAMENT BRIEFING</span>
-              <h2>RULE BOOK &amp; COMMS</h2>
-              <p>
-                Read the official tournament PDF rule book directly below before checking in. Updates from Tournament
-                Command appear live.
-              </p>
+              <h2>{settings.rulesTitle || "RULE BOOK & COMMS"}</h2>
+              <p>{settings.rulesSubtitle}</p>
             </div>
             <div className="live-chip">
               <FileText size={13} /> OFFICIAL PDF RULEBOOK
@@ -209,7 +210,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
                   </span>
                   <span className="pill pill-verified">LIVE</span>
                 </div>
-                <h3>Drop Intel &amp; Room Alerts</h3>
+                <h3>{settings.noticeTitle || "Drop Intel & Room Alerts"}</h3>
                 <p>{settings.notice}</p>
                 <div className="notice-fee">
                   <small>ENTRY</small>
@@ -239,15 +240,15 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
         <div className="section-head row-head">
           <div>
             <span className="kicker">{hasRulebookPdf ? "02" : "01"} — LIVE LEADERBOARD</span>
-            <h2>POINTS TABLE</h2>
-            <p>Booyahs, kills, and total points update live as the organizer scores each match.</p>
+            <h2>{settings.boardTitle || "POINTS TABLE"}</h2>
+            <p>{settings.boardSubtitle}</p>
           </div>
           <div className="live-chip">
             <span className="live-dot green" /> LIVE STANDINGS
           </div>
         </div>
 
-        {top.length > 0 && (
+        {settings.showPodium !== false && top.length > 0 && (
           <div className="podium">
             {top.map((entry, index) => (
               <article className={`podium-card place-${index + 1}`} key={entry.id}>
@@ -336,10 +337,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
       <section className="section" id="register">
         <div className="section-head">
           <span className="kicker">{hasRulebookPdf ? "03" : "02"} — SQUAD CHECK-IN</span>
-          <h2>CLAIM YOUR DROP</h2>
-          <p>
-            Fill out your squad roster, scan the payment QR, and upload your payment screenshot to confirm your slot.
-          </p>
+          <h2>{settings.regTitle || "CLAIM YOUR DROP"}</h2>
+          <p>{settings.regSubtitle}</p>
         </div>
         <RegisterForm
           settings={settings}
@@ -360,7 +359,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
             <small>{settings.heroSeason || "SEASON 2"}</small>
           </span>
         </a>
-        <p>Community Esports Tournament · Free Fire is a trademark of Garena.</p>
+        <p>{settings.footerText || "Community Esports Tournament · Free Fire is a trademark of Garena."}</p>
         <button type="button" onClick={onOpenAdmin}>
           <LockKeyhole size={13} /> Admin Panel
         </button>
@@ -485,7 +484,8 @@ function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister 
         points: 0,
       };
 
-      const ok = await onRegister(entry, screenshot);
+      const res = await onRegister(entry, screenshot);
+      const ok = typeof res === "boolean" ? res : Boolean(res?.ok);
       if (ok) {
         setSavedTeam(entry.teamName);
         form.reset();
@@ -493,7 +493,7 @@ function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister 
         setPreviewUrl("");
         if (fileRef.current) fileRef.current.value = "";
       } else {
-        setError("Could not save registration right now. Please try again.");
+        setError(res?.error || "Could not save registration right now. Please try again.");
       }
     } catch {
       setError("Could not process that screenshot. Try a smaller image.");
@@ -506,8 +506,8 @@ function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister 
     return (
       <div className="closed-card">
         <Shield size={24} />
-        <h3>REGISTRATION IS CURRENTLY CLOSED</h3>
-        <p>The organizer has locked new squad check-ins. Follow the live points table above.</p>
+        <h3>{settings.closedTitle || "REGISTRATION IS CURRENTLY CLOSED"}</h3>
+        <p>{settings.closedMessage}</p>
       </div>
     );
   }
@@ -615,7 +615,7 @@ function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister 
               </strong>
               <p>
                 {settings.qrDataUrl
-                  ? "Scan the organizer QR and pay the exact squad entry fee."
+                  ? settings.paymentInstruction || "Scan the organizer QR and pay the exact squad entry fee."
                   : settings.upiId
                     ? `UPI ID: ${settings.upiId}`
                     : "No entry fee or QR configured right now."}
@@ -696,15 +696,11 @@ function RegisterForm({ settings, hasRulebookPdf, supabaseConnected, onRegister 
 
         <div className="check-card">
           <span className="kicker">PRE-DROP CHECKLIST</span>
-          <p>
-            <CheckCircle2 size={13} /> Valid Free Fire UIDs for all players
-          </p>
-          <p>
-            <CheckCircle2 size={13} /> Active IGL phone / WhatsApp
-          </p>
-          <p>
-            <CheckCircle2 size={13} /> Exact {fee} payment screenshot
-          </p>
+          {(settings.checklistItems || []).map((item, idx) => (
+            <p key={idx}>
+              <CheckCircle2 size={13} /> {item}
+            </p>
+          ))}
           {hasRulebookPdf && (
             <>
               <p>
