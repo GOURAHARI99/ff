@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowLeft,
   ArrowRight,
+  Calendar,
   CheckCircle2,
   Clock,
   Crown,
@@ -20,7 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import RulebookViewer from "./components/RulebookViewer.jsx";
-import { buildPaymentUri, compressImage, formatFee, sortedEntries } from "./store";
+import { buildPaymentUri, compressImage, formatFee, formatPlacement, sortedEntries } from "./store";
 
 export default function PublicPage({ settings, entries, supabaseConnected, onRegister, onOpenAdmin }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -127,32 +128,38 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
               <span className="line-tournament">{settings.heroTitle || "FREE FIRE TOURNAMENT"}</span>
               <span className="line-season-wrap">
                 <span className="line-season">
-                  <Crown size={15} />
+                  <Crown size={14} />
                   <span>{settings.heroSeason || "SEASON 2"}</span>
                 </span>
+                <a className="hero-register-link" href="#register">
+                  {settings.navCtaText || "Enter Squad"} <ArrowRight size={14} />
+                </a>
               </span>
             </h1>
 
             {settings.heroTagline?.trim() ? <p className="hero-lead">{settings.heroTagline}</p> : null}
 
-            {settings.countdownEnabled !== false && settings.countdownDate && (
-              <CountdownClock
-                targetDate={settings.countdownDate}
-                label={settings.countdownLabel || "TOURNAMENT STARTS IN"}
-              />
-            )}
+            <div className="hero-bento">
+              {settings.countdownEnabled !== false && (settings.countdownDate || settings.eventDateText?.trim()) && (
+                <TournamentScheduleBox
+                  targetDate={settings.countdownDate}
+                  label={settings.countdownLabel || "TOURNAMENT BEGINS"}
+                  customText={settings.eventDateText}
+                />
+              )}
 
-            <div className={`hero-meters three-col ${prizeInfo.isWide ? "has-wide-prize" : ""}`}>
-              <Meter icon={<Users size={14} />} value={`${settings.squadSize}v${settings.squadSize}`} label="Squad Size" />
-              <Meter icon={<Zap size={14} />} value={fee} label="Entry Pass" />
-              <Meter
-                icon={<Trophy size={14} />}
-                value={prizeInfo.value}
-                note={prizeInfo.note}
-                isWide={prizeInfo.isWide}
-                isLongValue={prizeInfo.isLongValue}
-                label="Prize Pool"
-              />
+              <div className={`hero-meters three-col ${prizeInfo.isWide ? "has-wide-prize" : ""}`}>
+                <Meter icon={<Users size={14} />} value={`${settings.squadSize}v${settings.squadSize}`} label="Squad Size" />
+                <Meter icon={<Zap size={14} />} value={fee} label="Entry Pass" />
+                <Meter
+                  icon={<Trophy size={14} />}
+                  value={prizeInfo.value}
+                  note={prizeInfo.note}
+                  isWide={prizeInfo.isWide}
+                  isLongValue={prizeInfo.isLongValue}
+                  label="Prize Pool"
+                />
+              </div>
             </div>
           </div>
 
@@ -186,7 +193,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
       {/* ===== RULE BOOK & POINTS CALCULATION PDFS ===== */}
       {hasAnyPdf && (
         <section className="section" id="rules">
-          <div className="section-head" style={{ textAlign: "center", maxWidth: 960, marginInline: "auto" }}>
+          <div className="section-head classy-head">
+            <span className="head-ornament" aria-hidden="true">◆</span>
             <h2>{settings.rulesTitle || "RULE BOOK"}</h2>
           </div>
 
@@ -221,7 +229,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
       {/* ===== LIVE POINTS TABLE ===== */}
       <section className="section section-standings" id="standings">
-        <div className="section-head" style={{ textAlign: "center", maxWidth: 960, marginInline: "auto" }}>
+        <div className="section-head classy-head">
+          <span className="head-ornament" aria-hidden="true">◆</span>
           <h2>{settings.boardTitle || "POINTS TABLE"}</h2>
         </div>
 
@@ -239,7 +248,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
                     <em>{Number(entry.points)} PTS</em>
                     <small>
                       {Number(entry.booyahs || 0)} Booyah · {Number(entry.kills || 0)} Elim · Pos{" "}
-                      {Number(entry.position || 0)}
+                      {formatPlacement(entry.position)}
                     </small>
                   </article>
                 ))}
@@ -292,7 +301,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
                       </span>
                       <span className="board-cell-num board-booyahs">{Number(entry.booyahs || 0)}</span>
                       <span className="board-cell-num board-kills">{Number(entry.kills || 0)}</span>
-                      <span className="board-cell-num board-pos">{Number(entry.position || 0)}</span>
+                      <span className="board-cell-num board-pos">{formatPlacement(entry.position)}</span>
                       <span className="board-points">
                         {Number(entry.points || 0)}
                         <small>PTS</small>
@@ -308,7 +317,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
                         </div>
                         <div>
                           <small>Position</small>
-                          <b>{Number(entry.position || 0)}</b>
+                          <b>{formatPlacement(entry.position)}</b>
                         </div>
                       </div>
                     </div>
@@ -343,7 +352,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
       {/* ===== CLAIM YOUR DROP (COMPACT 3-STEP WIZARD) ===== */}
       <section className="section" id="register">
-        <div className="section-head" style={{ textAlign: "center", maxWidth: 640, marginInline: "auto" }}>
+        <div className="section-head classy-head">
+          <span className="head-ornament" aria-hidden="true">◆</span>
           <h2>{settings.regTitle || "CLAIM YOUR DROP"}</h2>
         </div>
         <RegisterForm settings={settings} supabaseConnected={supabaseConnected} onRegister={onRegister} />
@@ -352,7 +362,8 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
       {/* ===== CONTACT SECTION ===== */}
       {contacts.length > 0 && (
         <section className="section" id="contact" style={{ paddingTop: 28 }}>
-          <div className="section-head" style={{ textAlign: "center", maxWidth: 640, marginInline: "auto" }}>
+          <div className="section-head classy-head">
+            <span className="head-ornament" aria-hidden="true">◆</span>
             <h2>{settings.contactTitle || "CONTACT US"}</h2>
           </div>
 
@@ -399,62 +410,78 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
   );
 }
 
-function CountdownClock({ targetDate, label }) {
-  const [now, setNow] = useState(() => Date.now());
+function TournamentScheduleBox({ targetDate, label, customText }) {
+  const trimmedCustom = String(customText || "").trim();
+  let dateStr = "";
+  let timeStr = "";
 
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const targetMs = new Date(targetDate).getTime();
-  const diff = Number.isNaN(targetMs) ? 0 : Math.max(0, targetMs - now);
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-  const mins = Math.floor((diff / (1000 * 60)) % 60);
-  const secs = Math.floor((diff / 1000) % 60);
+  if (!trimmedCustom && targetDate) {
+    const parsed = new Date(targetDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      dateStr = parsed.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      timeStr = `${parsed.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      })} onwards`;
+    }
+  }
 
   return (
-    <div className="countdown-box" aria-live="polite">
-      <div className="countdown-head">
-        <Clock size={13} />
-        <span>{diff > 0 ? label : "TOURNAMENT LIVE NOW"}</span>
+    <div className="schedule-box">
+      <div className="countdown-head" style={{ marginBottom: 9 }}>
+        <Calendar size={13} />
+        <span>{label || "TOURNAMENT BEGINS"}</span>
       </div>
-      <div className="countdown-grid">
-        <div className="cd-cell">
-          <strong>{String(days).padStart(2, "0")}</strong>
-          <small>Days</small>
+
+      {trimmedCustom ? (
+        <div className="schedule-custom-line">
+          <Calendar size={16} />
+          <strong>{trimmedCustom}</strong>
         </div>
-        <div className="cd-cell">
-          <strong>{String(hours).padStart(2, "0")}</strong>
-          <small>Hours</small>
+      ) : (
+        <div className="schedule-row">
+          <div className="schedule-pill">
+            <Calendar size={15} />
+            <div>
+              <small>Date</small>
+              <strong>{dateStr || "3 Dec 2026"}</strong>
+            </div>
+          </div>
+          <div className="schedule-pill">
+            <Clock size={15} />
+            <div>
+              <small>Time</small>
+              <strong>{timeStr || "6:00 PM onwards"}</strong>
+            </div>
+          </div>
         </div>
-        <div className="cd-cell">
-          <strong>{String(mins).padStart(2, "0")}</strong>
-          <small>Mins</small>
-        </div>
-        <div className="cd-cell">
-          <strong>{String(secs).padStart(2, "0")}</strong>
-          <small>Secs</small>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
 function formatPrizeMeter(rawPool, rawNote) {
-  const cleanText = String(rawPool || "TBA")
-    .trim()
-    .replace(/\bRegistersed\b/gi, "Registered");
+  const lines = String(rawPool || "TBA")
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\bRegistersed\b/gi, "Registered"))
+    .filter(Boolean);
+
+  const primaryLine = lines[0] || "TBA";
+  const trailingLines = lines.slice(1).join(" ");
   const explicitNote = String(rawNote || "")
     .trim()
     .replace(/\bRegistersed\b/gi, "Registered");
 
-  let value = cleanText || "TBA";
-  let note = explicitNote;
+  let value = primaryLine;
+  let note = explicitNote || trailingLines;
 
-  const wholeParen = cleanText.match(/^\(([^)]+)\)$/);
-  const splitParen = cleanText.match(/^(.+?)\s*\(([^)]+)\)$/);
+  const wholeParen = primaryLine.match(/^\(([^)]+)\)$/);
+  const splitParen = primaryLine.match(/^(.+?)\s*\(([^)]+)\)$/);
 
   if (wholeParen) {
     value = wholeParen[1].trim() || "TBA";
@@ -463,17 +490,29 @@ function formatPrizeMeter(rawPool, rawNote) {
     if (!note) note = splitParen[2].trim();
   }
 
-  const isLongValue = value.length > 10;
+  const isLongValue = value.length > 14;
   const isWide = isLongValue || Boolean(note);
   return { value, note, isLongValue, isWide };
 }
 
 function Meter({ icon, value, label, note = "", isWide = false, isLongValue = false }) {
+  if (isWide) {
+    return (
+      <div className="meter is-wide">
+        <div className="meter-wide-head">
+          <span className="meter-icon">{icon}</span>
+          <small>{label}</small>
+        </div>
+        <strong className={isLongValue ? "is-long" : ""}>{value}</strong>
+        {note ? <em className="meter-note">{note}</em> : null}
+      </div>
+    );
+  }
+
   return (
-    <div className={`meter ${isWide ? "is-wide" : ""}`}>
+    <div className="meter">
       <span className="meter-icon">{icon}</span>
-      <strong className={isLongValue ? "is-long" : ""}>{value}</strong>
-      {note ? <em className="meter-note">{note}</em> : null}
+      <strong>{value}</strong>
       <small>{label}</small>
     </div>
   );

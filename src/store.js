@@ -13,10 +13,7 @@ function initialUpi() {
 }
 
 function defaultCountdownTarget() {
-  const d = new Date();
-  d.setDate(d.getDate() + 7);
-  d.setHours(18, 0, 0, 0);
-  return d.toISOString().slice(0, 16);
+  return "2026-12-03T18:00";
 }
 
 export const DEFAULT_TICKER = [
@@ -46,11 +43,12 @@ export function defaultSettings() {
     brandSubtitle: "FREE FIRE · SEASON 2",
     navCtaText: "Enter Squad",
     countdownEnabled: true,
-    countdownLabel: "TOURNAMENT STARTS IN",
+    countdownLabel: "TOURNAMENT BEGINS",
     countdownDate: defaultCountdownTarget(),
+    eventDateText: "",
     posterCaption: "BOOYAH OR NOTHING",
-    prizePool: "₹5,000",
-    prizePoolNote: "",
+    prizePool: "Upto ₹5,000",
+    prizePoolNote: "May be increase or decrease as per team registration",
     maxSlots: 48,
     posterDataUrl: "",
     showTicker: true,
@@ -131,9 +129,15 @@ export function normalizeSettings(saved) {
     countdownEnabled: saved.countdownEnabled !== false,
     countdownLabel: String(saved.countdownLabel || base.countdownLabel),
     countdownDate: String(saved.countdownDate || base.countdownDate),
+    eventDateText: String(saved.eventDateText ?? base.eventDateText),
     posterCaption: String(saved.posterCaption ?? base.posterCaption),
     prizePool: String(saved.prizePool || base.prizePool),
-    prizePoolNote: String(saved.prizePoolNote ?? base.prizePoolNote),
+    prizePoolNote:
+      saved.prizePoolNote !== undefined
+        ? String(saved.prizePoolNote)
+        : saved.prizePool && saved.prizePool !== base.prizePool
+          ? ""
+          : base.prizePoolNote,
     maxSlots: clamp(saved.maxSlots ?? base.maxSlots, 4, 200),
     posterDataUrl: typeof saved.posterDataUrl === "string" ? saved.posterDataUrl : "",
     showTicker: saved.showTicker !== false,
@@ -447,6 +451,39 @@ export function compressImage(file, maxEdge = 1100, quality = 0.76) {
     };
     image.src = objectUrl;
   });
+}
+
+export const PLACEMENT_POINTS = {
+  1: 12,
+  2: 9,
+  3: 8,
+  4: 7,
+  5: 6,
+  6: 5,
+  7: 4,
+  8: 3,
+  9: 2,
+  10: 1,
+  11: 0,
+  12: 0,
+};
+
+export function getPlacementPoints(position) {
+  const pos = Math.trunc(Number(position) || 0);
+  return PLACEMENT_POINTS[pos] ?? 0;
+}
+
+export function calculateMatchPoints(position, kills) {
+  return getPlacementPoints(position) + Math.max(0, Math.trunc(Number(kills) || 0));
+}
+
+export function formatPlacement(position) {
+  const pos = Math.trunc(Number(position) || 0);
+  if (pos <= 0) return "—";
+  if (pos === 1) return "1st";
+  if (pos === 2) return "2nd";
+  if (pos === 3) return "3rd";
+  return `${pos}th`;
 }
 
 export function formatFee(amount) {

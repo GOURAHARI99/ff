@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   BadgeCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Download,
   Edit3,
@@ -14,6 +16,7 @@ import {
   ImagePlus,
   Layout,
   LogOut,
+  Minus,
   Phone,
   Plus,
   QrCode,
@@ -33,7 +36,15 @@ import AdminLogin from "./components/AdminLogin.jsx";
 import RulebookViewer from "./components/RulebookViewer.jsx";
 import { clearLocalPdf, formatFileSize, saveLocalPdf } from "./lib/pdfStorage";
 import { getSupabase, uploadAssetToSupabase } from "./lib/supabaseClient";
-import { buildPaymentUri, compressImage, defaultSettings, formatFee } from "./store";
+import {
+  buildPaymentUri,
+  calculateMatchPoints,
+  compressImage,
+  defaultSettings,
+  formatFee,
+  formatPlacement,
+  getPlacementPoints,
+} from "./store";
 
 const TABS = [
   { id: "entries", label: "Squads & Points", icon: Users },
@@ -355,17 +366,43 @@ function EntriesTab({
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [expandAllDetails, setExpandAllDetails] = useState(false);
+  const [sortBy, setSortBy] = useState("points");
+  const [autoCalc, setAutoCalc] = useState(true);
   const [lightboxImg, setLightboxImg] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
 
   const verified = entries.filter((entry) => entry.paymentStatus === "verified").length;
   const pending = entries.filter((entry) => (entry.paymentStatus || "pending") === "pending").length;
+  const rejected = entries.filter((entry) => entry.paymentStatus === "rejected").length;
   const totalPoints = entries.reduce((sum, entry) => sum + Number(entry.points || 0), 0);
   const totalKills = entries.reduce((sum, entry) => sum + Number(entry.kills || 0), 0);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const list = [...entries].sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+    const list = [...entries].sort((a, b) => {
+      if (sortBy === "points") {
+        const diff =
+          Number(b.points || 0) - Number(a.points || 0) ||
+          Number(b.booyahs || 0) - Number(a.booyahs || 0) ||
+          Number(b.kills || 0) - Number(a.kills || 0);
+        if (diff !== 0) return diff;
+        return String(a.teamName || "").localeCompare(String(b.teamName || ""));
+      }
+      if (sortBy === "slot") {
+        const sa = String(a.slotLabel || "");
+        const sb = String(b.slotLabel || "");
+        if (sa && !sb) return -1;
+        if (!sa && sb) return 1;
+        const cmp = sa.localeCompare(sb, undefined, { numeric: true });
+        if (cmp !== 0) return cmp;
+      }
+      if (sortBy === "name") {
+        return String(a.teamName || "").localeCompare(String(b.teamName || ""));
+      }
+      return String(b.submittedAt).localeCompare(String(a.submittedAt));
+    });
+
     return list.filter((entry) => {
       if (statusFilter !== "all" && (entry.paymentStatus || "pending") !== statusFilter) {
         return false;
@@ -373,7 +410,7 @@ function EntriesTab({
       if (!needle) return true;
       return JSON.stringify(entry).toLowerCase().includes(needle);
     });
-  }, [entries, query, statusFilter]);
+  }, [entries, query, statusFilter, sortBy]);
 
   function exportCsv() {
     const headers = [
@@ -481,55 +518,117 @@ function EntriesTab({
       <div className="admin-tools">
         <div>
           <h2>Squads &amp; Live Scoring</h2>
-          <p>Verify payment screenshots, edit squad details, and update Booyah, Elimination, Position, and Points.</p>
+          <p>Pick finishing Position and Eliminations — total Points auto-calculate right away.</p>
         </div>
+
+        <div className="scoring-toolbar-right">
+          <button
+            type="button"
+            className={`icon-chip-btn ${expandAllDetails ? "is-active" : ""}`}
+            style={{ height: 38, padding: "0 14px" }}
+            onClick={() => setExpandAllDetails((prev) => !prev)}
+          >
+            {expandAllDetails ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{expandAllDetails ? "Compact Rows" : "Show All Details"}</span>
+          </button>
+
+          <label className="sort-select-wrap">
+            <span>Sort</span>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort squads">
+              <option value="points">Points (Rank)</option>
+              <option value="newest">Newest First</option>
+              <option value="slot">Slot Number</option>
+              <option value="name">Team A–Z</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div className="scoring-filter-row">
         <label className="search">
           <Search size={14} />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search squad, UID, IGN..."
+            placeholder="Search squad, UID, IGN, slot..."
             aria-label="Search registrations"
           />
         </label>
+
+        <div className="filter-pills">
+          {[
+            { id: "all", label: `All (${entries.length})` },
+            { id: "pending", label: `Pending (${pending})` },
+            { id: "verified", label: `Verified (${verified})` },
+            { id: "rejected", label: `Rejected (${rejected})` },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={statusFilter === item.id ? "active" : ""}
+              onClick={() => setStatusFilter(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="filter-pills" style={{ marginBottom: 14 }}>
-        {["all", "pending", "verified", "rejected"].map((status) => (
-          <button
-            key={status}
-            type="button"
-            className={statusFilter === status ? "active" : ""}
-            onClick={() => setStatusFilter(status)}
-          >
-            {status}
-          </button>
-        ))}
+      <div className="scoring-rules-strip">
+        <div className="scoring-rules-pills">
+          <span className="rule-chip highlight">1 Elim = 1 Pt</span>
+          <span className="rule-chip">1st: 12</span>
+          <span className="rule-chip">2nd: 9</span>
+          <span className="rule-chip">3rd: 8</span>
+          <span className="rule-chip">4th: 7</span>
+          <span className="rule-chip">5th: 6</span>
+          <span className="rule-chip">6th: 5</span>
+          <span className="rule-chip">7th: 4</span>
+          <span className="rule-chip">8th: 3</span>
+          <span className="rule-chip">9th: 2</span>
+          <span className="rule-chip">10th: 1</span>
+          <span className="rule-chip">11th–12th: 0</span>
+        </div>
+        <label className="switch auto-calc-switch">
+          <input type="checkbox" checked={autoCalc} onChange={(e) => setAutoCalc(e.target.checked)} />
+          <span>
+            <strong>Auto-Calc Points</strong> (Pos + Elim)
+          </span>
+        </label>
       </div>
 
-      <div className="entry-list">
-        {filtered.length ? (
-          filtered.map((entry) => (
-            <EntryCard
+      {filtered.length ? (
+        <div className="score-board-admin">
+          <div className="score-table-head">
+            <span>#</span>
+            <span>Squad</span>
+            <span>Position · Elimination · Booyah · Points</span>
+            <span>Actions</span>
+          </div>
+          {filtered.map((entry, idx) => (
+            <ScoreRow
               key={entry.id}
+              rank={idx + 1}
               entry={entry}
               pendingChanges={pendingEntries[entry.id]}
               settings={settings}
+              autoCalc={autoCalc}
+              forceExpanded={expandAllDetails}
               onStageEntry={onStageEntry}
               onCommitEntry={onCommitEntry}
               onDeleteEntry={onDeleteEntry}
               onOpenImage={(src, title) => setLightboxImg({ src, title })}
               saving={saving}
             />
-          ))
-        ) : (
-          <div className="board-empty">
-            <Users size={26} />
-            <strong>{entries.length ? "NO MATCHING SQUADS" : "NO SQUADS REGISTERED YET"}</strong>
-            <span>New squad submissions appear here automatically, or click Add Squad above.</span>
-          </div>
-        )}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div className="board-empty">
+          <Users size={26} />
+          <strong>{entries.length ? "NO MATCHING SQUADS" : "NO SQUADS REGISTERED YET"}</strong>
+          <span>New squad submissions appear here automatically, or click Add Squad above.</span>
+        </div>
+      )}
 
       {lightboxImg && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
@@ -661,51 +760,107 @@ function Stat({ icon, label, value }) {
   );
 }
 
-function EntryCard({ entry, pendingChanges, settings, onStageEntry, onCommitEntry, onDeleteEntry, onOpenImage, saving }) {
-  const [editing, setEditing] = useState(false);
-  const current = { ...entry, ...(pendingChanges || {}) };
-  const isDirty = Boolean(pendingChanges && Object.keys(pendingChanges).length > 0);
+const POSITION_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
+function buildScoreHandlers({ entry, current, autoCalc, onStageEntry }) {
+  return {
+    changeBooyah(val) {
+      onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(val) || 0)) });
+    },
+    changeElim(val) {
+      const kills = Math.max(0, Math.trunc(Number(val) || 0));
+      if (autoCalc) {
+        onStageEntry(entry.id, { kills, points: calculateMatchPoints(current.position, kills) });
+      } else {
+        onStageEntry(entry.id, { kills });
+      }
+    },
+    changePosition(val) {
+      const position = Math.max(0, Math.trunc(Number(val) || 0));
+      const patch = { position };
+      if (autoCalc) {
+        patch.points = calculateMatchPoints(position, current.kills);
+        if (position === 1 && Number(current.booyahs || 0) === 0) {
+          patch.booyahs = 1;
+        } else if (position !== 1 && Number(entry.booyahs || 0) === 0 && Number(current.booyahs || 0) === 1) {
+          patch.booyahs = 0;
+        }
+      }
+      onStageEntry(entry.id, patch);
+    },
+    changePoints(val) {
+      onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(val) || 0)) });
+    },
+  };
+}
+
+function PositionSelector({ label = "Pos", value, onChange, tone = "pos" }) {
+  const num = Math.max(0, Math.trunc(Number(value || 0)));
+  return (
+    <div className={`stepper stepper-${tone}`}>
+      <span>{label}</span>
+      <select
+        className="pos-select"
+        value={num}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-label={label}
+      >
+        <option value={0}>— (0 pts)</option>
+        {POSITION_OPTIONS.map((p) => (
+          <option key={p} value={p}>
+            {formatPlacement(p)} (+{getPlacementPoints(p)} pts)
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function ScoreStepper({ label, value, onChange, tone = "", hideLabel = false }) {
+  const num = Math.max(0, Number(value || 0));
+  return (
+    <div className={`stepper ${tone ? `stepper-${tone}` : ""}`}>
+      {!hideLabel && <span>{label}</span>}
+      <div className="stepper-box">
+        <button
+          type="button"
+          className="stepper-btn"
+          aria-label={`Decrease ${label}`}
+          onClick={() => onChange(Math.max(0, num - 1))}
+        >
+          <Minus size={13} />
+        </button>
+        <input
+          type="number"
+          min="0"
+          step="1"
+          inputMode="numeric"
+          value={num}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => onChange(Math.max(0, Math.trunc(Number(event.target.value) || 0)))}
+          aria-label={label}
+        />
+        <button
+          type="button"
+          className="stepper-btn"
+          aria-label={`Increase ${label}`}
+          onClick={() => onChange(num + 1)}
+        >
+          <Plus size={13} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SquadDetailsContent({ entry, current, settings, editing, onStageEntry, onOpenImage }) {
   const extraLabels = Object.fromEntries(settings.customFields.map((field) => [field.id, field.label]));
   const extras = Object.entries(current.extras || {}).filter(([, value]) => String(value || "").trim());
 
-  function awardPoints(delta) {
-    onStageEntry(entry.id, { points: Math.max(0, Number(current.points || 0) + delta) });
-  }
-
   return (
-    <article className="entry-card">
-      <header>
-        <div>
-          <strong>
-            {current.teamName}
-            {current.slotLabel ? <em className="slot-tag">{current.slotLabel}</em> : null}
-          </strong>
-          <small>{new Date(current.submittedAt).toLocaleString()}</small>
-        </div>
-        <div className="pair" style={{ alignItems: "center" }}>
-          <button
-            type="button"
-            className="text-btn"
-            style={{ padding: "4px 10px", fontSize: 11.5 }}
-            onClick={() => setEditing((prev) => !prev)}
-          >
-            <Edit3 size={12} /> {editing ? "Done Editing" : "Edit Info"}
-          </button>
-          <em className={`pill pill-${current.paymentStatus || "pending"}`}>{current.paymentStatus || "pending"}</em>
-        </div>
-      </header>
-
+    <>
       {editing ? (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 12,
-            borderRadius: 10,
-            background: "rgba(255,255,255,0.025)",
-            border: "1px solid var(--border)",
-          }}
-        >
+        <div className="squad-edit-box">
           <div className="fields" style={{ marginTop: 0 }}>
             <label className="field">
               <span>Squad Name</span>
@@ -713,6 +868,14 @@ function EntryCard({ entry, pendingChanges, settings, onStageEntry, onCommitEntr
                 value={current.teamName || ""}
                 onChange={(e) => onStageEntry(entry.id, { teamName: e.target.value })}
                 required
+              />
+            </label>
+            <label className="field">
+              <span>Slot Tag</span>
+              <input
+                value={current.slotLabel || ""}
+                placeholder="Slot 01"
+                onChange={(e) => onStageEntry(entry.id, { slotLabel: e.target.value })}
               />
             </label>
             <label className="field">
@@ -779,118 +942,144 @@ function EntryCard({ entry, pendingChanges, settings, onStageEntry, onCommitEntr
           <small>{current.paymentScreenshotName || "Tap to enlarge screenshot"}</small>
         </button>
       )}
+    </>
+  );
+}
 
-      <div className="award">
-        <div className="award-group-3">
-          <label>
-            <span>Booyah</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={Number(current.booyahs || 0)}
-              onChange={(event) =>
-                onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-              }
-            />
-          </label>
+function ScoreRow({
+  rank,
+  entry,
+  pendingChanges,
+  settings,
+  autoCalc,
+  forceExpanded,
+  onStageEntry,
+  onCommitEntry,
+  onDeleteEntry,
+  onOpenImage,
+  saving,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const isExpanded = forceExpanded || expanded;
+  const current = { ...entry, ...(pendingChanges || {}) };
+  const isDirty = Boolean(pendingChanges && Object.keys(pendingChanges).length > 0);
+  const status = current.paymentStatus || "pending";
+  const handlers = buildScoreHandlers({ entry, current, autoCalc, onStageEntry });
+  const posPts = getPlacementPoints(current.position);
+  const elimPts = Math.max(0, Number(current.kills || 0));
 
-          <label>
-            <span>Elimination</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={Number(current.kills || 0)}
-              onChange={(event) =>
-                onStageEntry(entry.id, { kills: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-              }
-            />
-          </label>
-
-          <label>
-            <span>Position</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={Number(current.position || 0)}
-              onChange={(event) =>
-                onStageEntry(entry.id, { position: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-              }
-            />
-          </label>
+  return (
+    <article className={`score-row-card ${isDirty ? "is-dirty" : ""}`}>
+      <div className="score-row-main">
+        <div className="score-row-rank">
+          <span>#{String(rank).padStart(2, "0")}</span>
         </div>
 
-        <div className="award-group-pts">
-          <label>
-            <span>Points</span>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              value={Number(current.points || 0)}
-              onChange={(event) =>
-                onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-              }
-            />
-          </label>
-
-          <div className="bumps">
-            <button type="button" onClick={() => awardPoints(1)}>+1</button>
-            <button type="button" onClick={() => awardPoints(5)}>+5</button>
-            <button type="button" onClick={() => awardPoints(12)}>+12</button>
+        <div className="score-row-team">
+          <div className="score-team-title">
+            <strong>{current.teamName}</strong>
+            {current.slotLabel ? <em className="slot-tag">{current.slotLabel}</em> : null}
           </div>
-        </div>
-
-        <div className="award-group-2">
-          <label>
-            <span>Slot</span>
-            <input
-              type="text"
-              placeholder="Slot 01"
-              value={current.slotLabel || ""}
-              onChange={(event) => onStageEntry(entry.id, { slotLabel: event.target.value })}
-            />
-          </label>
-
-          <label>
-            <span>Payment</span>
+          <div className="score-team-meta">
+            <span>IGL: {current.iglIgn || current.iglName || "—"}</span>
             <select
-              value={current.paymentStatus || "pending"}
+              className={`status-select-chip status-${status}`}
+              value={status}
               onChange={(event) => onStageEntry(entry.id, { paymentStatus: event.target.value })}
+              aria-label={`Payment status for ${current.teamName}`}
             >
               <option value="pending">Pending</option>
               <option value="verified">Verified</option>
               <option value="rejected">Rejected</option>
             </select>
-          </label>
+          </div>
+          <div className="score-mobile-pts-badge">
+            <b>{Number(current.points || 0)}</b>
+            <small>PTS</small>
+          </div>
         </div>
 
-        <div className="award-actions">
+        <div className="score-steppers-grid">
+          <PositionSelector label="Position" value={current.position} onChange={handlers.changePosition} />
+          <ScoreStepper label="Elim (1pt)" tone="elim" value={current.kills} onChange={handlers.changeElim} />
+          <ScoreStepper label="Booyah" tone="booyah" value={current.booyahs} onChange={handlers.changeBooyah} />
+          <div className="points-stepper-col">
+            <ScoreStepper label="Total Pts" tone="pts" value={current.points} onChange={handlers.changePoints} />
+            <small className="points-calc-hint">
+              {posPts} pos + {elimPts} elim
+            </small>
+          </div>
+        </div>
+
+        <div className="score-row-actions">
+          {current.paymentScreenshotDataUrl && (
+            <button
+              type="button"
+              className="icon-chip-btn"
+              title="View payment screenshot"
+              onClick={() => onOpenImage(current.paymentScreenshotDataUrl, current.teamName)}
+            >
+              <Eye size={14} /> <span>Proof</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-chip-btn"
+            onClick={() => setExpanded((prev) => !prev)}
+            aria-expanded={isExpanded}
+          >
+            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{isExpanded ? "Hide" : "Details"}</span>
+          </button>
           {isDirty && (
             <button
               type="button"
-              className="btn-fire"
-              style={{ height: 36, padding: "0 14px", fontSize: 12.5 }}
+              className="btn-fire score-row-save-btn"
               disabled={saving}
               onClick={() => onCommitEntry(entry.id)}
             >
-              <Save size={13} /> Save Changes
+              <Save size={13} /> Save
             </button>
           )}
-
-          <button
-            className="danger"
-            type="button"
-            onClick={() => {
-              if (window.confirm(`Remove ${current.teamName} from the tournament?`)) onDeleteEntry(entry.id);
-            }}
-          >
-            <Trash2 size={14} /> Remove
-          </button>
         </div>
       </div>
+
+      {isExpanded && (
+        <div className="score-row-drawer">
+          <div className="score-drawer-head">
+            <small className="muted">Registered: {new Date(current.submittedAt).toLocaleString()}</small>
+            <div className="pair">
+              <button
+                type="button"
+                className="text-btn"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={() => setEditing((prev) => !prev)}
+              >
+                <Edit3 size={12} /> {editing ? "Done Editing" : "Edit Squad & Slot"}
+              </button>
+              <button
+                className="danger"
+                style={{ height: 32, padding: "0 11px", fontSize: 12 }}
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Remove ${current.teamName} from the tournament?`)) onDeleteEntry(entry.id);
+                }}
+              >
+                <Trash2 size={13} /> Remove
+              </button>
+            </div>
+          </div>
+          <SquadDetailsContent
+            entry={entry}
+            current={current}
+            settings={settings}
+            editing={editing}
+            onStageEntry={onStageEntry}
+            onOpenImage={onOpenImage}
+          />
+        </div>
+      )}
     </article>
   );
 }
@@ -1210,14 +1399,14 @@ function BrandingTab({ settings, onSaveSettings }) {
     <section>
       <div className="admin-tools">
         <div>
-          <h2>Hero, Countdown &amp; Site Editor</h2>
-          <p>Change countdown date, prize pool, hero headlines, poster artwork, ticker, and section titles.</p>
+          <h2>Hero, Schedule &amp; Site Editor</h2>
+          <p>Manage tournament start date &amp; time, prize pool, hero headlines, poster artwork, ticker, and section titles.</p>
         </div>
       </div>
 
       <div className="admin-card-box">
         <span className="kicker" style={{ marginBottom: 10 }}>
-          COUNTDOWN &amp; PRIZE POOL
+          TOURNAMENT DATE &amp; PRIZE POOL
         </span>
         <div style={{ marginBottom: 12 }}>
           <label className="switch">
@@ -1226,32 +1415,40 @@ function BrandingTab({ settings, onSaveSettings }) {
               checked={settings.countdownEnabled !== false}
               onChange={(e) => patch({ countdownEnabled: e.target.checked })}
             />
-            <span>Show Live Days Countdown on Home Hero</span>
+            <span>Show Tournament Date &amp; Time Card on Home Hero</span>
           </label>
         </div>
         <div className="admin-grid-2">
           <label className="field">
-            <span>Countdown Target Date &amp; Time</span>
+            <span>Schedule Heading</span>
+            <input
+              value={settings.countdownLabel || ""}
+              onChange={(e) => patch({ countdownLabel: e.target.value })}
+              placeholder="TOURNAMENT BEGINS"
+            />
+          </label>
+          <label className="field">
+            <span>Tournament Date &amp; Time (Picker)</span>
             <input
               type="datetime-local"
               value={(settings.countdownDate || "").slice(0, 16)}
               onChange={(e) => patch({ countdownDate: e.target.value })}
             />
           </label>
-          <label className="field">
-            <span>Countdown Label</span>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>
+            <span>Custom Date &amp; Time Display Text (Optional — overrides auto Date/Time formatting)</span>
             <input
-              value={settings.countdownLabel || ""}
-              onChange={(e) => patch({ countdownLabel: e.target.value })}
-              placeholder="TOURNAMENT STARTS IN"
+              value={settings.eventDateText || ""}
+              onChange={(e) => patch({ eventDateText: e.target.value })}
+              placeholder="3 Dec 2026, 6:00 PM onwards"
             />
           </label>
           <label className="field">
-            <span>Prize Pool (Hero Meter)</span>
+            <span>Prize Pool Headline</span>
             <input
               value={settings.prizePool || ""}
               onChange={(e) => patch({ prizePool: e.target.value })}
-              placeholder="₹5,000 or Based on Registered Squad"
+              placeholder="Upto ₹5,000"
             />
           </label>
           <label className="field">
@@ -1259,7 +1456,7 @@ function BrandingTab({ settings, onSaveSettings }) {
             <input
               value={settings.prizePoolNote || ""}
               onChange={(e) => patch({ prizePoolNote: e.target.value })}
-              placeholder="Based on Registered Squad"
+              placeholder="May be increase or decrease as per team registration"
             />
           </label>
         </div>
