@@ -34,16 +34,18 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
   const top = leaderboard.filter((entry) => Number(entry.points) > 0).slice(0, 3);
   const filteredBoard = boardSearch.trim()
     ? leaderboard.filter((entry) => {
-        const q = boardSearch.trim().toLowerCase();
-        return (
-          String(entry.teamName || "").toLowerCase().includes(q) ||
-          String(entry.iglIgn || "").toLowerCase().includes(q) ||
-          String(entry.slotLabel || "").toLowerCase().includes(q)
-        );
-      })
+      const q = boardSearch.trim().toLowerCase();
+      return (
+        String(entry.teamName || "").toLowerCase().includes(q) ||
+        String(entry.iglIgn || "").toLowerCase().includes(q) ||
+        String(entry.slotLabel || "").toLowerCase().includes(q)
+      );
+    })
     : leaderboard;
 
   const fee = formatFee(settings.entryFee);
+  const prizeInfo = formatPrizeMeter(settings.prizePool, settings.prizePoolNote);
+  const showPointsTable = Boolean(settings.showPointsTable);
   const posterSrc = settings.posterDataUrl || "/wipeout-poster.png";
   const tickerList = settings.tickerItems?.length
     ? settings.tickerItems
@@ -140,10 +142,17 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
               />
             )}
 
-            <div className="hero-meters three-col">
+            <div className={`hero-meters three-col ${prizeInfo.isWide ? "has-wide-prize" : ""}`}>
               <Meter icon={<Users size={14} />} value={`${settings.squadSize}v${settings.squadSize}`} label="Squad Size" />
               <Meter icon={<Zap size={14} />} value={fee} label="Entry Pass" />
-              <Meter icon={<Trophy size={14} />} value={settings.prizePool || "TBA"} label="Prize Pool" />
+              <Meter
+                icon={<Trophy size={14} />}
+                value={prizeInfo.value}
+                note={prizeInfo.note}
+                isWide={prizeInfo.isWide}
+                isLongValue={prizeInfo.isLongValue}
+                label="Prize Pool"
+              />
             </div>
           </div>
 
@@ -212,102 +221,124 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
       {/* ===== LIVE POINTS TABLE ===== */}
       <section className="section section-standings" id="standings">
-        <div className="section-head">
+        <div className="section-head" style={{ textAlign: "center", maxWidth: 960, marginInline: "auto" }}>
           <h2>{settings.boardTitle || "POINTS TABLE"}</h2>
         </div>
 
-        {settings.showPodium !== false && top.length > 0 && (
-          <div className="podium">
-            {top.map((entry, index) => (
-              <article className={`podium-card place-${index + 1}`} key={entry.id}>
-                <span className="podium-rank">
-                  {index === 0 ? <Crown size={14} /> : null}
-                  <span>RANK #{index + 1}</span>
-                </span>
-                <strong>{entry.teamName}</strong>
-                <em>{Number(entry.points)} PTS</em>
-                <small>
-                  {Number(entry.booyahs || 0)} Booyah · {Number(entry.kills || 0)} Elim · Pos{" "}
-                  {Number(entry.position || 0)}
-                </small>
-              </article>
-            ))}
-          </div>
-        )}
-
-        <div className="board-wrap">
-          <div className="board-toolbar">
-            <span className="board-toolbar-label">{filteredBoard.length} Squads</span>
-            <label className="search">
-              <Search size={14} />
-              <input
-                value={boardSearch}
-                onChange={(e) => setBoardSearch(e.target.value)}
-                placeholder="Search squad, IGL or slot..."
-                aria-label="Search points table"
-              />
-            </label>
-          </div>
-
-          <div className="board">
-            <div className="board-head board-head-6">
-              <span>#</span>
-              <span>Squad</span>
-              <span>Booyah</span>
-              <span>Elimination</span>
-              <span>Position</span>
-              <span>Points</span>
-            </div>
-
-            {filteredBoard.length ? (
-              filteredBoard.map((entry, index) => (
-                <div
-                  className={`board-row board-row-6 ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`}
-                  key={entry.id}
-                >
-                  <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="board-team">
-                    <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
-                    <span>
-                      <strong>
-                        {entry.teamName}
-                        {entry.slotLabel && <em className="slot-tag">{entry.slotLabel}</em>}
-                      </strong>
-                      <small>
-                        IGL: {entry.iglIgn || entry.iglName || "Squad"} ·{" "}
-                        {entry.paymentStatus === "verified" ? "Verified" : entry.paymentStatus}
-                      </small>
-                      <div className="mobile-row-stats">
-                        <span>
-                          <b>{Number(entry.booyahs || 0)}</b> Booyah
-                        </span>
-                        <span>
-                          <b>{Number(entry.kills || 0)}</b> Elim
-                        </span>
-                        <span>
-                          <b>{Number(entry.position || 0)}</b> Pos
-                        </span>
-                      </div>
+        {showPointsTable ? (
+          <>
+            {settings.showPodium !== false && top.length > 0 && (
+              <div className="podium">
+                {top.map((entry, index) => (
+                  <article className={`podium-card place-${index + 1}`} key={entry.id}>
+                    <span className="podium-rank">
+                      {index === 0 ? <Crown size={14} /> : null}
+                      <span>RANK #{index + 1}</span>
                     </span>
-                  </span>
-                  <span className="board-cell-num board-booyahs">{Number(entry.booyahs || 0)}</span>
-                  <span className="board-cell-num board-kills">{Number(entry.kills || 0)}</span>
-                  <span className="board-cell-num board-pos">{Number(entry.position || 0)}</span>
-                  <span className="board-points">
-                    {Number(entry.points || 0)}
-                    <small>PTS</small>
-                  </span>
-                </div>
-              ))
-            ) : (
-              <div className="board-empty">
-                <Trophy size={24} />
-                <strong>{entries.length ? "NO MATCHING SQUAD" : "NO SQUADS REGISTERED YET"}</strong>
-                <span>{entries.length ? "Try another search." : "First squad to register takes Rank #01."}</span>
+                    <strong>{entry.teamName}</strong>
+                    <em>{Number(entry.points)} PTS</em>
+                    <small>
+                      {Number(entry.booyahs || 0)} Booyah · {Number(entry.kills || 0)} Elim · Pos{" "}
+                      {Number(entry.position || 0)}
+                    </small>
+                  </article>
+                ))}
               </div>
             )}
+
+            <div className="board-wrap">
+              <div className="board-toolbar">
+                <span className="board-toolbar-label">{filteredBoard.length} Squads</span>
+                <label className="search">
+                  <Search size={14} />
+                  <input
+                    value={boardSearch}
+                    onChange={(e) => setBoardSearch(e.target.value)}
+                    placeholder="Search squad, IGL or slot..."
+                    aria-label="Search points table"
+                  />
+                </label>
+              </div>
+
+              <div className="board">
+                <div className="board-head board-head-6">
+                  <span>#</span>
+                  <span>Squad</span>
+                  <span>Booyah</span>
+                  <span>Elimination</span>
+                  <span>Position</span>
+                  <span>Points</span>
+                </div>
+
+                {filteredBoard.length ? (
+                  filteredBoard.map((entry, index) => (
+                    <div
+                      className={`board-row board-row-6 ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`}
+                      key={entry.id}
+                    >
+                      <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
+                      <span className="board-team">
+                        <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
+                        <span>
+                          <strong>
+                            {entry.teamName}
+                            {entry.slotLabel && <em className="slot-tag">{entry.slotLabel}</em>}
+                          </strong>
+                          <small>
+                            IGL: {entry.iglIgn || entry.iglName || "Squad"} ·{" "}
+                            {entry.paymentStatus === "verified" ? "Verified" : entry.paymentStatus}
+                          </small>
+                        </span>
+                      </span>
+                      <span className="board-cell-num board-booyahs">{Number(entry.booyahs || 0)}</span>
+                      <span className="board-cell-num board-kills">{Number(entry.kills || 0)}</span>
+                      <span className="board-cell-num board-pos">{Number(entry.position || 0)}</span>
+                      <span className="board-points">
+                        {Number(entry.points || 0)}
+                        <small>PTS</small>
+                      </span>
+                      <div className="mobile-stat-grid">
+                        <div>
+                          <small>Booyah</small>
+                          <b>{Number(entry.booyahs || 0)}</b>
+                        </div>
+                        <div>
+                          <small>Elimination</small>
+                          <b>{Number(entry.kills || 0)}</b>
+                        </div>
+                        <div>
+                          <small>Position</small>
+                          <b>{Number(entry.position || 0)}</b>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="board-empty">
+                    <Trophy size={24} />
+                    <strong>{entries.length ? "NO MATCHING SQUAD" : "NO SQUADS REGISTERED YET"}</strong>
+                    <span>{entries.length ? "Try another search." : "First squad to register takes Rank #01."}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="board-hidden-card" role="status">
+            <div className="board-hidden-badge">
+              <Clock size={13} />
+              <span>COMING SOON</span>
+            </div>
+            <div className="board-hidden-icon">
+              <Trophy size={24} />
+            </div>
+            <h3>{settings.pointsTableHiddenTitle || "POINTS TABLE WILL BE LIVE SOON"}</h3>
+            <p>
+              {settings.pointsTableHiddenMessage ||
+                "Live standings, Booyahs, and squad points will appear here once matches begin."}
+            </p>
           </div>
-        </div>
+        )}
       </section>
 
       {/* ===== CLAIM YOUR DROP (COMPACT 3-STEP WIZARD) ===== */}
@@ -411,11 +442,38 @@ function CountdownClock({ targetDate, label }) {
   );
 }
 
-function Meter({ icon, value, label }) {
+function formatPrizeMeter(rawPool, rawNote) {
+  const cleanText = String(rawPool || "TBA")
+    .trim()
+    .replace(/\bRegistersed\b/gi, "Registered");
+  const explicitNote = String(rawNote || "")
+    .trim()
+    .replace(/\bRegistersed\b/gi, "Registered");
+
+  let value = cleanText || "TBA";
+  let note = explicitNote;
+
+  const wholeParen = cleanText.match(/^\(([^)]+)\)$/);
+  const splitParen = cleanText.match(/^(.+?)\s*\(([^)]+)\)$/);
+
+  if (wholeParen) {
+    value = wholeParen[1].trim() || "TBA";
+  } else if (splitParen) {
+    value = splitParen[1].trim() || "TBA";
+    if (!note) note = splitParen[2].trim();
+  }
+
+  const isLongValue = value.length > 10;
+  const isWide = isLongValue || Boolean(note);
+  return { value, note, isLongValue, isWide };
+}
+
+function Meter({ icon, value, label, note = "", isWide = false, isLongValue = false }) {
   return (
-    <div className="meter">
-      <span>{icon}</span>
-      <strong>{value}</strong>
+    <div className={`meter ${isWide ? "is-wide" : ""}`}>
+      <span className="meter-icon">{icon}</span>
+      <strong className={isLongValue ? "is-long" : ""}>{value}</strong>
+      {note ? <em className="meter-note">{note}</em> : null}
       <small>{label}</small>
     </div>
   );

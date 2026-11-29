@@ -7,6 +7,8 @@ import {
   Crown,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileText,
   Flame,
   ImagePlus,
@@ -216,7 +218,7 @@ export default function AdminPage({
 
             <div className="admin-topbar-actions">
               <button
-                className="btn-fire"
+                className="btn-fire desktop-save-btn"
                 style={{ height: 34, padding: "0 14px", fontSize: 12.5, opacity: hasUnsaved ? 1 : 0.55 }}
                 type="button"
                 disabled={!hasUnsaved || saving}
@@ -224,14 +226,14 @@ export default function AdminPage({
               >
                 <Save size={13} /> {saving ? "Saving..." : "Save Changes"}
               </button>
-              <button className="text-btn" type="button" onClick={onSyncNow}>
-                <RefreshCw size={13} /> Sync
+              <button className="text-btn" type="button" onClick={onSyncNow} title="Sync from Supabase">
+                <RefreshCw size={13} /> <span>Sync</span>
               </button>
-              <button className="text-btn" type="button" onClick={onExit}>
-                <ArrowLeft size={13} /> Site
+              <button className="text-btn" type="button" onClick={onExit} title="Back to Public Site">
+                <ArrowLeft size={13} /> <span>Site</span>
               </button>
-              <button className="text-btn danger-btn" type="button" onClick={onSignOut}>
-                <LogOut size={13} /> Out
+              <button className="text-btn danger-btn" type="button" onClick={onSignOut} title="Sign Out">
+                <LogOut size={13} /> <span>Out</span>
               </button>
             </div>
           </header>
@@ -427,29 +429,40 @@ function EntriesTab({
         <Stat icon={<Flame size={15} />} label="Eliminations" value={totalKills} />
       </div>
 
-      <div
-        className="admin-card-box"
-        style={{
-          marginTop: 14,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 12,
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <label className="switch">
-          <input
-            type="checkbox"
-            checked={settings.registrationOpen}
-            onChange={(e) => onSaveSettings({ ...settings, registrationOpen: e.target.checked })}
-          />
-          <span>
-            <strong>Registration Open</strong> — Accept new squad signups on the public site
-          </span>
-        </label>
+      <div className="admin-card-box admin-controls-bar" style={{ marginTop: 14 }}>
+        <div className="admin-toggle-stack">
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={settings.registrationOpen}
+              onChange={(e) => onSaveSettings({ ...settings, registrationOpen: e.target.checked })}
+            />
+            <span>
+              <strong>Registration Open</strong> — Accept new squad signups on the public site
+            </span>
+          </label>
+          <div className="points-visibility-row">
+            <span className={`pill ${settings.showPointsTable ? "pill-live" : "pill-hidden"}`}>
+              {settings.showPointsTable ? "Points Table: Live" : "Points Table: Hidden"}
+            </span>
+            <span className="muted" style={{ fontSize: 12.5 }}>
+              {settings.showPointsTable
+                ? "Public standings & podium are visible."
+                : "Public page shows 'Points table will be live soon'."}
+            </span>
+          </div>
+        </div>
 
         <div className="pair">
+          <button
+            type="button"
+            className={settings.showPointsTable ? "btn-ghost" : "btn-fire"}
+            style={{ height: 36, padding: "0 14px" }}
+            onClick={() => onSaveSettings({ ...settings, showPointsTable: !settings.showPointsTable })}
+          >
+            {settings.showPointsTable ? <EyeOff size={14} /> : <Eye size={14} />}
+            {settings.showPointsTable ? "Hide Points Table" : "Show Points Table"}
+          </button>
           <button type="button" className="btn-fire" style={{ height: 36, padding: "0 14px" }} onClick={() => setAddOpen(true)}>
             <Plus size={14} /> Add Squad
           </button>
@@ -768,107 +781,115 @@ function EntryCard({ entry, pendingChanges, settings, onStageEntry, onCommitEntr
       )}
 
       <div className="award">
-        <label>
-          <span>Booyah</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(current.booyahs || 0)}
-            onChange={(event) =>
-              onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
+        <div className="award-group-3">
+          <label>
+            <span>Booyah</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={Number(current.booyahs || 0)}
+              onChange={(event) =>
+                onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+              }
+            />
+          </label>
 
-        <label>
-          <span>Elimination</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(current.kills || 0)}
-            onChange={(event) =>
-              onStageEntry(entry.id, { kills: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
+          <label>
+            <span>Elimination</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={Number(current.kills || 0)}
+              onChange={(event) =>
+                onStageEntry(entry.id, { kills: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+              }
+            />
+          </label>
 
-        <label>
-          <span>Position</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(current.position || 0)}
-            onChange={(event) =>
-              onStageEntry(entry.id, { position: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
-
-        <label>
-          <span>Points</span>
-          <input
-            type="number"
-            min="0"
-            step="1"
-            value={Number(current.points || 0)}
-            onChange={(event) =>
-              onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
-            }
-          />
-        </label>
-
-        <div className="bumps">
-          <button type="button" onClick={() => awardPoints(1)}>+1</button>
-          <button type="button" onClick={() => awardPoints(5)}>+5</button>
-          <button type="button" onClick={() => awardPoints(12)}>+12</button>
+          <label>
+            <span>Position</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={Number(current.position || 0)}
+              onChange={(event) =>
+                onStageEntry(entry.id, { position: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+              }
+            />
+          </label>
         </div>
 
-        <label>
-          <span>Slot</span>
-          <input
-            type="text"
-            placeholder="Slot 01"
-            value={current.slotLabel || ""}
-            onChange={(event) => onStageEntry(entry.id, { slotLabel: event.target.value })}
-          />
-        </label>
+        <div className="award-group-pts">
+          <label>
+            <span>Points</span>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={Number(current.points || 0)}
+              onChange={(event) =>
+                onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(event.target.value) || 0)) })
+              }
+            />
+          </label>
 
-        <label>
-          <span>Payment</span>
-          <select
-            value={current.paymentStatus || "pending"}
-            onChange={(event) => onStageEntry(entry.id, { paymentStatus: event.target.value })}
-          >
-            <option value="pending">Pending</option>
-            <option value="verified">Verified</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </label>
+          <div className="bumps">
+            <button type="button" onClick={() => awardPoints(1)}>+1</button>
+            <button type="button" onClick={() => awardPoints(5)}>+5</button>
+            <button type="button" onClick={() => awardPoints(12)}>+12</button>
+          </div>
+        </div>
 
-        {isDirty && (
+        <div className="award-group-2">
+          <label>
+            <span>Slot</span>
+            <input
+              type="text"
+              placeholder="Slot 01"
+              value={current.slotLabel || ""}
+              onChange={(event) => onStageEntry(entry.id, { slotLabel: event.target.value })}
+            />
+          </label>
+
+          <label>
+            <span>Payment</span>
+            <select
+              value={current.paymentStatus || "pending"}
+              onChange={(event) => onStageEntry(entry.id, { paymentStatus: event.target.value })}
+            >
+              <option value="pending">Pending</option>
+              <option value="verified">Verified</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="award-actions">
+          {isDirty && (
+            <button
+              type="button"
+              className="btn-fire"
+              style={{ height: 36, padding: "0 14px", fontSize: 12.5 }}
+              disabled={saving}
+              onClick={() => onCommitEntry(entry.id)}
+            >
+              <Save size={13} /> Save Changes
+            </button>
+          )}
+
           <button
+            className="danger"
             type="button"
-            className="btn-fire"
-            style={{ height: 36, padding: "0 14px", fontSize: 12.5 }}
-            disabled={saving}
-            onClick={() => onCommitEntry(entry.id)}
+            onClick={() => {
+              if (window.confirm(`Remove ${current.teamName} from the tournament?`)) onDeleteEntry(entry.id);
+            }}
           >
-            <Save size={13} /> Save Changes
+            <Trash2 size={14} /> Remove
           </button>
-        )}
-
-        <button
-          className="danger"
-          type="button"
-          onClick={() => {
-            if (window.confirm(`Remove ${current.teamName} from the tournament?`)) onDeleteEntry(entry.id);
-          }}
-        >
-          <Trash2 size={14} /> Remove
-        </button>
+        </div>
       </div>
     </article>
   );
@@ -1230,7 +1251,15 @@ function BrandingTab({ settings, onSaveSettings }) {
             <input
               value={settings.prizePool || ""}
               onChange={(e) => patch({ prizePool: e.target.value })}
-              placeholder="₹5,000"
+              placeholder="₹5,000 or Based on Registered Squad"
+            />
+          </label>
+          <label className="field">
+            <span>Prize Pool Sub-Note (Optional)</span>
+            <input
+              value={settings.prizePoolNote || ""}
+              onChange={(e) => patch({ prizePoolNote: e.target.value })}
+              placeholder="Based on Registered Squad"
             />
           </label>
         </div>
@@ -1283,6 +1312,14 @@ function BrandingTab({ settings, onSaveSettings }) {
             <input value={settings.boardTitle || ""} onChange={(e) => patch({ boardTitle: e.target.value })} />
           </label>
           <label className="field">
+            <span>Points Table Hidden Heading</span>
+            <input
+              value={settings.pointsTableHiddenTitle || ""}
+              onChange={(e) => patch({ pointsTableHiddenTitle: e.target.value })}
+              placeholder="POINTS TABLE WILL BE LIVE SOON"
+            />
+          </label>
+          <label className="field">
             <span>Registration Heading</span>
             <input value={settings.regTitle || ""} onChange={(e) => patch({ regTitle: e.target.value })} />
           </label>
@@ -1292,7 +1329,25 @@ function BrandingTab({ settings, onSaveSettings }) {
           </label>
         </div>
 
+        <label className="field" style={{ marginTop: 12 }}>
+          <span>Points Table Hidden Message</span>
+          <textarea
+            rows={2}
+            value={settings.pointsTableHiddenMessage || ""}
+            onChange={(e) => patch({ pointsTableHiddenMessage: e.target.value })}
+            placeholder="Live standings, Booyahs, and squad points will appear here once matches begin."
+          />
+        </label>
+
         <div style={{ display: "flex", flexWrap: "wrap", gap: 18, marginTop: 14 }}>
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.showPointsTable)}
+              onChange={(e) => patch({ showPointsTable: e.target.checked })}
+            />
+            <span>Show Points Table on Public Site</span>
+          </label>
           <label className="switch">
             <input
               type="checkbox"
