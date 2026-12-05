@@ -199,10 +199,22 @@ export default function App() {
   }
 
   async function handleUpdateEntry(id, changes) {
+    const existingEntry = entryState.entries.find((entry) => entry.id === id);
+    const mergedChanges =
+      "position" in changes
+        ? {
+            ...changes,
+            extras: {
+              ...(existingEntry?.extras && typeof existingEntry.extras === "object" ? existingEntry.extras : {}),
+              ...(changes.extras && typeof changes.extras === "object" ? changes.extras : {}),
+              __position: Math.max(0, Math.trunc(Number(changes.position) || 0)),
+            },
+          }
+        : changes;
     persistEntriesLocal((prev) =>
-      prev.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry)),
+      prev.map((entry) => (entry.id === id ? { ...entry, ...mergedChanges } : entry)),
     );
-    const res = await updateCloudEntry(id, changes);
+    const res = await updateCloudEntry(id, mergedChanges, existingEntry?.extras ?? null);
     if (!res.ok && res.error) {
       setStorageError(`Updated locally, Supabase sync failed: ${res.error}`);
       return { ok: false, error: res.error };

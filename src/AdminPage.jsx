@@ -37,13 +37,17 @@ import RulebookViewer from "./components/RulebookViewer.jsx";
 import { clearLocalPdf, formatFileSize, saveLocalPdf } from "./lib/pdfStorage";
 import { getSupabase, uploadAssetToSupabase } from "./lib/supabaseClient";
 import {
+  DEFAULT_GROUPS,
   buildPaymentUri,
   calculateMatchPoints,
   compressImage,
   defaultSettings,
   formatFee,
   formatPlacement,
+  getEntryGroup,
+  getEntryMatches,
   getPlacementPoints,
+  summarizeMatches,
 } from "./store";
 
 const TABS = [
@@ -366,12 +370,47 @@ function EntriesTab({
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [groupFilter, setGroupFilter] = useState("all");
   const [expandAllDetails, setExpandAllDetails] = useState(false);
+  const [poolsOpen, setPoolsOpen] = useState(false);
+  const [activeMatch, setActiveMatch] = useState(1);
   const [sortBy, setSortBy] = useState("points");
   const [autoCalc, setAutoCalc] = useState(true);
   const [lightboxImg, setLightboxImg] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
 
+  const matchCount = Math.min(12, Math.max(1, Math.trunc(Number(settings.matchCount || 5))));
+  const selectedMatch = Math.min(activeMatch, matchCount);
+  const groups = settings.groups?.length ? settings.groups : DEFAULT_GROUPS;
+
+  function handleMatchCountChange(nextRaw) {
+    const nextCount = Math.min(12, Math.max(1, Math.trunc(Number(nextRaw) || 5)));
+    onSaveSettings({ ...settings, matchCount: nextCount });
+    if (activeMatch > nextCount) {
+      setActiveMatch(nextCount);
+    }
+    entries.forEach((entry) => {
+      const current = { ...entry, ...(pendingEntries[entry.id] || {}) };
+      if (!current.extras?.__matches) return;
+      const matchesMap = getEntryMatches(current, nextCount);
+      const totals = summarizeMatches(matchesMap, nextCount);
+      if (
+        totals.points !== Number(current.points || 0) ||
+        totals.kills !== Number(current.kills || 0) ||
+        totals.booyahs !== Number(current.booyahs || 0) ||
+        totals.position !== Number(current.position || 0)
+      ) {
+        onStageEntry(entry.id, {
+          ...totals,
+          extras: {
+            ...(current.extras || {}),
+            __matches: matchesMap,
+            __position: totals.position,
+          },
+        });
+      }
+    });
+  }
   const verified = entries.filter((entry) => entry.paymentStatus === "verified").length;
   const pending = entries.filter((entry) => (entry.paymentStatus || "pending") === "pending").length;
   const rejected = entries.filter((entry) => entry.paymentStatus === "rejected").length;
@@ -407,14 +446,18 @@ function EntriesTab({
       if (statusFilter !== "all" && (entry.paymentStatus || "pending") !== statusFilter) {
         return false;
       }
+      if (groupFilter !== "all" && getEntryGroup(entry, groups) !== groupFilter) {
+        return false;
+      }
       if (!needle) return true;
       return JSON.stringify(entry).toLowerCase().includes(needle);
     });
-  }, [entries, query, statusFilter, sortBy]);
+  }, [entries, query, statusFilter, groupFilter, groups, sortBy]);
 
   function exportCsv() {
     const headers = [
       "Team Name",
+      "Group",
       "Slot",
       "Payment Status",
       "Booyah",
@@ -429,23 +472,27 @@ function EntriesTab({
       "Submitted At",
     ];
     const escape = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-    const rows = entries.map((e) => [
-      e.teamName,
-      e.slotLabel || "",
-      e.paymentStatus || "pending",
-      e.booyahs || 0,
-      e.kills || 0,
-      e.position || 0,
-      e.points || 0,
-      e.iglName || "",
-      e.iglIgn || "",
-      e.iglUid || "",
-      e.contact || "",
-      (e.players || [])
-        .map((p) => `${p.role === "substitute" ? "[SUB] " : ""}${p.ign}(${p.uid})`)
-        .join(" | "),
-      e.submittedAt || "",
-    ]);
+    const rows = entries.map((e) => {
+      const grp = getEntryGroup(e, groups);
+      return [
+        e.teamName,
+        grp ? `Group ${grp}` : "",
+        e.slotLabel || "",
+        e.paymentStatus || "pending",
+        e.booyahs || 0,
+        e.kills || 0,
+        e.position || 0,
+        e.points || 0,
+        e.iglName || "",
+        e.iglIgn || "",
+        e.iglUid || "",
+        e.contact || "",
+        (e.players || [])
+          .map((p) => `${p.role === "substitute" ? "[SUB] " : ""}${p.ign}(${p.uid})`)
+          .join(" | "),
+        e.submittedAt || "",
+      ];
+    });
     const csv = [headers.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -500,6 +547,14 @@ function EntriesTab({
             {settings.showPointsTable ? <EyeOff size={14} /> : <Eye size={14} />}
             {settings.showPointsTable ? "Hide Points Table" : "Show Points Table"}
           </button>
+          <button
+            type="button"
+            className={`btn-ghost ${poolsOpen ? "is-active" : ""}`}
+            style={{ height: 36, padding: "0 14px" }}
+            onClick={() => setPoolsOpen((prev) => !prev)}
+          >
+            <Users size={14} /> {poolsOpen ? "Hide Group Pools" : "Group Pools (A/B)"}
+          </button>
           <button type="button" className="btn-fire" style={{ height: 36, padding: "0 14px" }} onClick={() => setAddOpen(true)}>
             <Plus size={14} /> Add Squad
           </button>
@@ -514,6 +569,10 @@ function EntriesTab({
           </button>
         </div>
       </div>
+
+      {poolsOpen && (
+        <GroupPoolsEditor settings={settings} groups={groups} onSaveSettings={onSaveSettings} />
+      )}
 
       <div className="admin-tools">
         <div>
@@ -572,6 +631,25 @@ function EntriesTab({
             </button>
           ))}
         </div>
+
+        <div className="filter-pills">
+          {[
+            { id: "all", label: "All Pools" },
+            ...groups.map((group, idx) => {
+              const code = group.code || String.fromCharCode(65 + idx);
+              return { id: code, label: group.name || `Group ${code}` };
+            }),
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={groupFilter === item.id ? "active" : ""}
+              onClick={() => setGroupFilter(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="scoring-rules-strip">
@@ -597,12 +675,55 @@ function EntriesTab({
         </label>
       </div>
 
+      <div className="match-bar-admin">
+        <div className="match-tabs-list" role="tablist" aria-label="Select match to score">
+          {Array.from({ length: matchCount }, (_, idx) => {
+            const mNum = idx + 1;
+            return (
+              <button
+                key={mNum}
+                type="button"
+                role="tab"
+                aria-selected={selectedMatch === mNum}
+                className={`match-tab-btn ${selectedMatch === mNum ? "active" : ""}`}
+                onClick={() => setActiveMatch(mNum)}
+              >
+                Match {mNum}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="match-count-control">
+          <span>Matches</span>
+          <div className="match-count-box">
+            <button
+              type="button"
+              aria-label="Decrease number of matches"
+              disabled={matchCount <= 1}
+              onClick={() => handleMatchCountChange(matchCount - 1)}
+            >
+              <Minus size={13} />
+            </button>
+            <b>{matchCount}</b>
+            <button
+              type="button"
+              aria-label="Increase number of matches"
+              disabled={matchCount >= 12}
+              onClick={() => handleMatchCountChange(matchCount + 1)}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+        </div>
+      </div>
+
       {filtered.length ? (
         <div className="score-board-admin">
           <div className="score-table-head">
             <span>#</span>
             <span>Squad</span>
-            <span>Position · Elimination · Booyah · Points</span>
+            <span>Match {selectedMatch}: Position · Elim · Booyah · Pts</span>
             <span>Actions</span>
           </div>
           {filtered.map((entry, idx) => (
@@ -612,6 +733,10 @@ function EntriesTab({
               entry={entry}
               pendingChanges={pendingEntries[entry.id]}
               settings={settings}
+              groups={groups}
+              matchCount={matchCount}
+              selectedMatch={selectedMatch}
+              onSelectMatch={setActiveMatch}
               autoCalc={autoCalc}
               forceExpanded={expandAllDetails}
               onStageEntry={onStageEntry}
@@ -656,6 +781,96 @@ function EntriesTab({
         />
       )}
     </section>
+  );
+}
+
+function GroupPoolsEditor({ settings, groups, onSaveSettings }) {
+  function updateGroup(idx, patch) {
+    const next = groups.map((g, i) => (i === idx ? { ...g, ...patch } : g));
+    onSaveSettings({ ...settings, groups: next });
+  }
+
+  return (
+    <div className="admin-card-box pools-editor-box" style={{ marginTop: 14 }}>
+      <div className="pools-editor-head">
+        <div>
+          <span className="kicker" style={{ marginBottom: 4 }}>
+            TOURNAMENT POOLS (GROUP A &amp; GROUP B)
+          </span>
+          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+            Displayed directly below the Points Table on the public page. Enter one squad name per line, then click Save Changes.
+          </p>
+        </div>
+        <div className="pair">
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={settings.showGroups !== false}
+              onChange={(e) => onSaveSettings({ ...settings, showGroups: e.target.checked })}
+            />
+            <span>Show Pools</span>
+          </label>
+          <button
+            type="button"
+            className="btn-ghost"
+            style={{ height: 34, padding: "0 12px", fontSize: 12 }}
+            onClick={() =>
+              onSaveSettings({
+                ...settings,
+                groups: DEFAULT_GROUPS.map((g) => ({ ...g, teams: [...g.teams] })),
+              })
+            }
+          >
+            <RotateCcw size={13} /> Reset Default Pools
+          </button>
+        </div>
+      </div>
+
+      <label className="field" style={{ marginTop: 12 }}>
+        <span>Pools Section Title</span>
+        <input
+          value={settings.groupsTitle || ""}
+          onChange={(e) => onSaveSettings({ ...settings, groupsTitle: e.target.value })}
+          placeholder="GROUP POOLS"
+        />
+      </label>
+
+      <div className="admin-grid-2" style={{ marginTop: 12 }}>
+        {groups.map((group, idx) => (
+          <div className="pool-editor-col" key={group.id || idx}>
+            <label className="field">
+              <span>Pool {group.code || String.fromCharCode(65 + idx)} Heading</span>
+              <input
+                value={group.name || ""}
+                onChange={(e) => updateGroup(idx, { name: e.target.value })}
+                placeholder={`GROUP ${String.fromCharCode(65 + idx)}`}
+              />
+            </label>
+            <label className="field" style={{ marginTop: 10 }}>
+              <span>Squads (one per line · {(group.teams || []).length} teams)</span>
+              <textarea
+                rows={9}
+                value={(group.teams || []).join("\n")}
+                onChange={(e) =>
+                  updateGroup(idx, {
+                    teams: e.target.value.split(/\r?\n/).map((line) => line.trim()),
+                  })
+                }
+                onBlur={(e) =>
+                  updateGroup(idx, {
+                    teams: e.target.value
+                      .split(/\r?\n/)
+                      .map((line) => line.trim())
+                      .filter(Boolean),
+                  })
+                }
+                placeholder="One squad name per line"
+              />
+            </label>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -762,34 +977,57 @@ function Stat({ icon, label, value }) {
 
 const POSITION_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-function buildScoreHandlers({ entry, current, autoCalc, onStageEntry }) {
+function buildScoreHandlers({
+  entry,
+  current,
+  matchesMap,
+  activeMatchKey,
+  matchScore,
+  matchCount,
+  autoCalc,
+  onStageEntry,
+}) {
+  function commitMatchPatch(matchPatch) {
+    const nextMatch = { ...matchScore, ...matchPatch };
+    const nextMatches = { ...matchesMap, [activeMatchKey]: nextMatch };
+    const totals = summarizeMatches(nextMatches, matchCount);
+    onStageEntry(entry.id, {
+      ...totals,
+      extras: {
+        ...(current.extras && typeof current.extras === "object" ? current.extras : {}),
+        __matches: nextMatches,
+        __position: totals.position,
+      },
+    });
+  }
+
   return {
     changeBooyah(val) {
-      onStageEntry(entry.id, { booyahs: Math.max(0, Math.trunc(Number(val) || 0)) });
+      commitMatchPatch({ booyahs: Math.max(0, Math.trunc(Number(val) || 0)) });
     },
     changeElim(val) {
       const kills = Math.max(0, Math.trunc(Number(val) || 0));
       if (autoCalc) {
-        onStageEntry(entry.id, { kills, points: calculateMatchPoints(current.position, kills) });
+        commitMatchPatch({ kills, points: calculateMatchPoints(matchScore.position, kills) });
       } else {
-        onStageEntry(entry.id, { kills });
+        commitMatchPatch({ kills });
       }
     },
     changePosition(val) {
       const position = Math.max(0, Math.trunc(Number(val) || 0));
       const patch = { position };
       if (autoCalc) {
-        patch.points = calculateMatchPoints(position, current.kills);
-        if (position === 1 && Number(current.booyahs || 0) === 0) {
+        patch.points = calculateMatchPoints(position, matchScore.kills);
+        if (position === 1 && Number(matchScore.booyahs || 0) === 0) {
           patch.booyahs = 1;
-        } else if (position !== 1 && Number(entry.booyahs || 0) === 0 && Number(current.booyahs || 0) === 1) {
+        } else if (position !== 1 && Number(matchScore.booyahs || 0) === 1 && Number(matchScore.position || 0) === 1) {
           patch.booyahs = 0;
         }
       }
-      onStageEntry(entry.id, patch);
+      commitMatchPatch(patch);
     },
     changePoints(val) {
-      onStageEntry(entry.id, { points: Math.max(0, Math.trunc(Number(val) || 0)) });
+      commitMatchPatch({ points: Math.max(0, Math.trunc(Number(val) || 0)) });
     },
   };
 }
@@ -855,7 +1093,9 @@ function ScoreStepper({ label, value, onChange, tone = "", hideLabel = false }) 
 
 function SquadDetailsContent({ entry, current, settings, editing, onStageEntry, onOpenImage }) {
   const extraLabels = Object.fromEntries(settings.customFields.map((field) => [field.id, field.label]));
-  const extras = Object.entries(current.extras || {}).filter(([, value]) => String(value || "").trim());
+  const extras = Object.entries(current.extras || {}).filter(
+    ([key, value]) => !key.startsWith("__") && String(value || "").trim(),
+  );
 
   return (
     <>
@@ -951,6 +1191,10 @@ function ScoreRow({
   entry,
   pendingChanges,
   settings,
+  groups,
+  matchCount,
+  selectedMatch,
+  onSelectMatch,
   autoCalc,
   forceExpanded,
   onStageEntry,
@@ -965,9 +1209,23 @@ function ScoreRow({
   const current = { ...entry, ...(pendingChanges || {}) };
   const isDirty = Boolean(pendingChanges && Object.keys(pendingChanges).length > 0);
   const status = current.paymentStatus || "pending";
-  const handlers = buildScoreHandlers({ entry, current, autoCalc, onStageEntry });
-  const posPts = getPlacementPoints(current.position);
-  const elimPts = Math.max(0, Number(current.kills || 0));
+  const matchesMap = getEntryMatches(current, matchCount);
+  const activeMatchKey = `m${selectedMatch}`;
+  const matchScore = matchesMap[activeMatchKey] || { position: 0, kills: 0, booyahs: 0, points: 0 };
+  const totals = summarizeMatches(matchesMap, matchCount);
+  const handlers = buildScoreHandlers({
+    entry,
+    current,
+    matchesMap,
+    activeMatchKey,
+    matchScore,
+    matchCount,
+    autoCalc,
+    onStageEntry,
+  });
+  const posPts = getPlacementPoints(matchScore.position);
+  const elimPts = Math.max(0, Number(matchScore.kills || 0));
+  const entryGroup = getEntryGroup(current, groups);
 
   return (
     <article className={`score-row-card ${isDirty ? "is-dirty" : ""}`}>
@@ -979,6 +1237,9 @@ function ScoreRow({
         <div className="score-row-team">
           <div className="score-team-title">
             <strong>{current.teamName}</strong>
+            {entryGroup ? (
+              <em className={`slot-tag group-tag group-${entryGroup.toLowerCase()}`}>GRP {entryGroup}</em>
+            ) : null}
             {current.slotLabel ? <em className="slot-tag">{current.slotLabel}</em> : null}
           </div>
           <div className="score-team-meta">
@@ -994,18 +1255,41 @@ function ScoreRow({
               <option value="rejected">Rejected</option>
             </select>
           </div>
+          <div className="score-match-summary">
+            <span className="score-total-pill">
+              Total: <b>{totals.points}</b> PTS · {totals.kills} Elim · {totals.booyahs} Booyah
+            </span>
+            <div className="score-mini-matches">
+              {Array.from({ length: matchCount }, (_, idx) => {
+                const mNum = idx + 1;
+                const m = matchesMap[`m${mNum}`] || { points: 0, position: 0, kills: 0, booyahs: 0 };
+                const hasData = m.points > 0 || m.position > 0 || m.kills > 0 || m.booyahs > 0;
+                return (
+                  <button
+                    key={mNum}
+                    type="button"
+                    className={`mini-match-chip ${selectedMatch === mNum ? "is-current" : ""} ${hasData ? "has-pts" : ""}`}
+                    onClick={() => onSelectMatch(mNum)}
+                    title={`Switch to Match ${mNum}`}
+                  >
+                    M{mNum}: {m.points}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="score-mobile-pts-badge">
-            <b>{Number(current.points || 0)}</b>
-            <small>PTS</small>
+            <b>{totals.points}</b>
+            <small>TOTAL PTS</small>
           </div>
         </div>
 
         <div className="score-steppers-grid">
-          <PositionSelector label="Position" value={current.position} onChange={handlers.changePosition} />
-          <ScoreStepper label="Elim (1pt)" tone="elim" value={current.kills} onChange={handlers.changeElim} />
-          <ScoreStepper label="Booyah" tone="booyah" value={current.booyahs} onChange={handlers.changeBooyah} />
+          <PositionSelector label={`M${selectedMatch} Pos`} value={matchScore.position} onChange={handlers.changePosition} />
+          <ScoreStepper label={`M${selectedMatch} Elim`} tone="elim" value={matchScore.kills} onChange={handlers.changeElim} />
+          <ScoreStepper label={`M${selectedMatch} Booyah`} tone="booyah" value={matchScore.booyahs} onChange={handlers.changeBooyah} />
           <div className="points-stepper-col">
-            <ScoreStepper label="Total Pts" tone="pts" value={current.points} onChange={handlers.changePoints} />
+            <ScoreStepper label={`M${selectedMatch} Pts`} tone="pts" value={matchScore.points} onChange={handlers.changePoints} />
             <small className="points-calc-hint">
               {posPts} pos + {elimPts} elim
             </small>

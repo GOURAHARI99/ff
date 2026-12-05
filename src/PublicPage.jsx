@@ -21,20 +21,38 @@ import {
   Zap,
 } from "lucide-react";
 import RulebookViewer from "./components/RulebookViewer.jsx";
-import { buildPaymentUri, compressImage, formatFee, formatPlacement, sortedEntries } from "./store";
+import {
+  DEFAULT_GROUPS,
+  buildPaymentUri,
+  compressImage,
+  findEntryForTeam,
+  formatFee,
+  formatPlacement,
+  getEntryGroup,
+  sortedEntries,
+} from "./store";
 
 export default function PublicPage({ settings, entries, supabaseConnected, onRegister, onOpenAdmin }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [boardSearch, setBoardSearch] = useState("");
+  const [boardGroup, setBoardGroup] = useState("all");
 
   const hasRulesPdf = Boolean(settings.rulebookPdfUrl || settings.rulebookLocalIdb);
   const hasPointsPdf = Boolean(settings.pointsPdfUrl || settings.pointsPdfLocalIdb);
   const hasAnyPdf = hasRulesPdf || hasPointsPdf;
 
+  const groups = settings.groups?.length ? settings.groups : DEFAULT_GROUPS;
+  const showGroups = settings.showGroups !== false && groups.length > 0;
+  const totalPoolTeams = groups.reduce((sum, group) => sum + (group.teams?.length || 0), 0);
+
   const leaderboard = sortedEntries(entries);
-  const top = leaderboard.filter((entry) => Number(entry.points) > 0).slice(0, 3);
+  const groupFilteredLeaderboard =
+    boardGroup === "all"
+      ? leaderboard
+      : leaderboard.filter((entry) => getEntryGroup(entry, groups) === boardGroup);
+  const top = groupFilteredLeaderboard.filter((entry) => Number(entry.points) > 0).slice(0, 3);
   const filteredBoard = boardSearch.trim()
-    ? leaderboard.filter((entry) => {
+    ? groupFilteredLeaderboard.filter((entry) => {
       const q = boardSearch.trim().toLowerCase();
       return (
         String(entry.teamName || "").toLowerCase().includes(q) ||
@@ -42,7 +60,7 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
         String(entry.slotLabel || "").toLowerCase().includes(q)
       );
     })
-    : leaderboard;
+    : groupFilteredLeaderboard;
 
   const fee = formatFee(settings.entryFee);
   const prizeInfo = formatPrizeMeter(settings.prizePool, settings.prizePoolNote);
@@ -257,7 +275,37 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
 
             <div className="board-wrap">
               <div className="board-toolbar">
-                <span className="board-toolbar-label">{filteredBoard.length} Squads</span>
+                <div className="board-toolbar-left">
+                  <span className="board-toolbar-label">{filteredBoard.length} Squads</span>
+                  {groups.length > 0 && (
+                    <div className="board-group-tabs" role="tablist" aria-label="Filter points table by group">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={boardGroup === "all"}
+                        className={boardGroup === "all" ? "active" : ""}
+                        onClick={() => setBoardGroup("all")}
+                      >
+                        All
+                      </button>
+                      {groups.map((group, idx) => {
+                        const code = group.code || String.fromCharCode(65 + idx);
+                        return (
+                          <button
+                            key={group.id || code}
+                            type="button"
+                            role="tab"
+                            aria-selected={boardGroup === code}
+                            className={boardGroup === code ? "active" : ""}
+                            onClick={() => setBoardGroup(code)}
+                          >
+                            {group.name || `Group ${code}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
                 <label className="search">
                   <Search size={14} />
                   <input
@@ -280,53 +328,61 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
                 </div>
 
                 {filteredBoard.length ? (
-                  filteredBoard.map((entry, index) => (
-                    <div
-                      className={`board-row board-row-6 ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`}
-                      key={entry.id}
-                    >
-                      <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="board-team">
-                        <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
-                        <span>
-                          <strong>
-                            {entry.teamName}
-                            {entry.slotLabel && <em className="slot-tag">{entry.slotLabel}</em>}
-                          </strong>
-                          <small>
-                            IGL: {entry.iglIgn || entry.iglName || "Squad"} ·{" "}
-                            {entry.paymentStatus === "verified" ? "Verified" : entry.paymentStatus}
-                          </small>
+                  filteredBoard.map((entry, index) => {
+                    const entryGroup = getEntryGroup(entry, groups);
+                    return (
+                      <div
+                        className={`board-row board-row-6 ${index === 0 && Number(entry.points) > 0 ? "is-lead" : ""}`}
+                        key={entry.id}
+                      >
+                        <span className="board-rank">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="board-team">
+                          <i>{entry.teamName.slice(0, 1).toUpperCase()}</i>
+                          <span>
+                            <strong>
+                              {entry.teamName}
+                              {entryGroup && (
+                                <em className={`slot-tag group-tag group-${entryGroup.toLowerCase()}`}>
+                                  GRP {entryGroup}
+                                </em>
+                              )}
+                              {entry.slotLabel && <em className="slot-tag">{entry.slotLabel}</em>}
+                            </strong>
+                            <small>
+                              IGL: {entry.iglIgn || entry.iglName || "Squad"} ·{" "}
+                              {entry.paymentStatus === "verified" ? "Verified" : entry.paymentStatus}
+                            </small>
+                          </span>
                         </span>
-                      </span>
-                      <span className="board-cell-num board-booyahs">{Number(entry.booyahs || 0)}</span>
-                      <span className="board-cell-num board-kills">{Number(entry.kills || 0)}</span>
-                      <span className="board-cell-num board-pos">{formatPlacement(entry.position)}</span>
-                      <span className="board-points">
-                        {Number(entry.points || 0)}
-                        <small>PTS</small>
-                      </span>
-                      <div className="mobile-stat-grid">
-                        <div>
-                          <small>Booyah</small>
-                          <b>{Number(entry.booyahs || 0)}</b>
-                        </div>
-                        <div>
-                          <small>Elimination</small>
-                          <b>{Number(entry.kills || 0)}</b>
-                        </div>
-                        <div>
-                          <small>Position</small>
-                          <b>{formatPlacement(entry.position)}</b>
+                        <span className="board-cell-num board-booyahs">{Number(entry.booyahs || 0)}</span>
+                        <span className="board-cell-num board-kills">{Number(entry.kills || 0)}</span>
+                        <span className="board-cell-num board-pos">{formatPlacement(entry.position)}</span>
+                        <span className="board-points">
+                          {Number(entry.points || 0)}
+                          <small>PTS</small>
+                        </span>
+                        <div className="mobile-stat-grid">
+                          <div>
+                            <small>Booyah</small>
+                            <b>{Number(entry.booyahs || 0)}</b>
+                          </div>
+                          <div>
+                            <small>Elimination</small>
+                            <b>{Number(entry.kills || 0)}</b>
+                          </div>
+                          <div>
+                            <small>Position</small>
+                            <b>{formatPlacement(entry.position)}</b>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="board-empty">
                     <Trophy size={24} />
                     <strong>{entries.length ? "NO MATCHING SQUAD" : "NO SQUADS REGISTERED YET"}</strong>
-                    <span>{entries.length ? "Try another search." : "First squad to register takes Rank #01."}</span>
+                    <span>{entries.length ? "Try another search or group filter." : "First squad to register takes Rank #01."}</span>
                   </div>
                 )}
               </div>
@@ -346,6 +402,56 @@ export default function PublicPage({ settings, entries, supabaseConnected, onReg
               {settings.pointsTableHiddenMessage ||
                 "Live standings, Booyahs, and squad points will appear here once matches begin."}
             </p>
+          </div>
+        )}
+
+        {showGroups && (
+          <div className="pools-wrap" id="pools">
+            <div className="pools-head">
+              <div className="pools-head-title">
+                <span className="pools-kicker">
+                  <Swords size={13} />
+                  <span>{settings.groupsTitle || "GROUP POOLS"}</span>
+                </span>
+                <small>{totalPoolTeams} Squads · {groups.length} Pools</small>
+              </div>
+            </div>
+
+            <div className="pools-grid">
+              {groups.map((group, groupIndex) => {
+                const code = (group.code || String.fromCharCode(65 + groupIndex)).toLowerCase();
+                const teams = group.teams || [];
+                return (
+                  <article className={`pool-card pool-${code}`} key={group.id || groupIndex}>
+                    <header className="pool-card-head">
+                      <div className="pool-card-title">
+                        <span className="pool-badge">{group.code || String.fromCharCode(65 + groupIndex)}</span>
+                        <h3>{group.name || `GROUP ${String.fromCharCode(65 + groupIndex)}`}</h3>
+                      </div>
+                      <span className="pool-count">{teams.length} SQUADS</span>
+                    </header>
+
+                    <ol className="pool-list">
+                      {teams.map((teamName, idx) => {
+                        const matched = findEntryForTeam(teamName, entries);
+                        const hasPts = showPointsTable && Boolean(matched);
+                        return (
+                          <li className="pool-item" key={`${group.id || groupIndex}-${idx}-${teamName}`}>
+                            <span className="pool-slot">{idx + 1}</span>
+                            <strong className="pool-team-name">{teamName}</strong>
+                            {hasPts ? (
+                              <em className="pool-pts-pill">{Number(matched.points || 0)} PTS</em>
+                            ) : matched?.slotLabel ? (
+                              <em className="pool-slot-pill">{matched.slotLabel}</em>
+                            ) : null}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </article>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

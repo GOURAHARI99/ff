@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS public.wipeout_registrations (
   slot_label TEXT DEFAULT '',
   kills INTEGER NOT NULL DEFAULT 0,
   booyahs INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0,
   points INTEGER NOT NULL DEFAULT 0,
   submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

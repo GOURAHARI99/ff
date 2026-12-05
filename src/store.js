@@ -33,6 +33,156 @@ export const DEFAULT_CONTACTS = [
   { id: "c-4", name: "Coordinator 4", role: "Match Referee", phone: "+91 90000 00004" },
 ];
 
+export const DEFAULT_GROUPS = [
+  {
+    id: "group-a",
+    code: "A",
+    name: "GROUP A",
+    teams: [
+      "THE BOYS",
+      "Team Daredevils",
+      "TEAM AZRAEL",
+      "NEXUS ARMY",
+      "Team SL",
+      "WHITE TIGERS",
+      "ASCENDS !!!",
+      "DARK WING",
+      "SR Warriors",
+    ],
+  },
+  {
+    id: "group-b",
+    code: "B",
+    name: "GROUP B",
+    teams: [
+      "ZENIN",
+      "T_xyndicate",
+      "TEAM BROCODE'S",
+      "Jᴀᴄᴋᴋᴋᴋ",
+      "GOD OF WAR",
+      "Team ethical",
+      "BELOW AVERAGE",
+      "LAST BREATH",
+      "AURA DYNASTY",
+    ],
+  },
+];
+
+const UNICODE_LOOKALIKE_MAP = {
+  "ᴀ": "a",
+  "ʙ": "b",
+  "ᴄ": "c",
+  "ᴅ": "d",
+  "ᴇ": "e",
+  "ғ": "f",
+  "ɢ": "g",
+  "ʜ": "h",
+  "ɪ": "i",
+  "ᴊ": "j",
+  "ᴋ": "k",
+  "ʟ": "l",
+  "ᴍ": "m",
+  "ɴ": "n",
+  "ᴏ": "o",
+  "ᴘ": "p",
+  "ǫ": "q",
+  "ʀ": "r",
+  "ꜱ": "s",
+  "ᴛ": "t",
+  "ᴜ": "u",
+  "ᴠ": "v",
+  "ᴡ": "w",
+  "ʏ": "y",
+  "ᴢ": "z",
+  // Greek homoglyphs commonly used in clan names (e.g. Jᴀcκκκκ)
+  "α": "a",
+  "β": "b",
+  "ε": "e",
+  "η": "n",
+  "ι": "i",
+  "κ": "k",
+  "μ": "u",
+  "ν": "v",
+  "ο": "o",
+  "ρ": "p",
+  "τ": "t",
+  "υ": "u",
+  "χ": "x",
+  // Cyrillic homoglyphs
+  "а": "a",
+  "в": "b",
+  "е": "e",
+  "к": "k",
+  "м": "m",
+  "н": "h",
+  "о": "o",
+  "р": "p",
+  "с": "c",
+  "т": "t",
+  "у": "y",
+  "х": "x",
+};
+
+export function normalizeTeamKey(name) {
+  return String(name || "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/./g, (ch) => UNICODE_LOOKALIKE_MAP[ch] || ch)
+    .replace(/[^a-z0-9]/g, "");
+}
+
+export function normalizeGroups(savedGroups) {
+  if (!Array.isArray(savedGroups) || savedGroups.length === 0) {
+    return DEFAULT_GROUPS.map((g) => ({ ...g, teams: [...g.teams] }));
+  }
+  return savedGroups.map((group, idx) => {
+    const fallback = DEFAULT_GROUPS[idx] || {
+      id: `group-${idx + 1}`,
+      code: String.fromCharCode(65 + idx),
+      name: `GROUP ${String.fromCharCode(65 + idx)}`,
+      teams: [],
+    };
+    const teams = Array.isArray(group?.teams)
+      ? group.teams.map((t) => String(t ?? "").trim()).filter(Boolean)
+      : [...fallback.teams];
+    return {
+      id: String(group?.id || fallback.id),
+      code: String(group?.code || fallback.code),
+      name: String(group?.name || fallback.name),
+      teams,
+    };
+  });
+}
+
+export function getEntryGroup(entry, groups = DEFAULT_GROUPS) {
+  if (entry?.group === "A" || entry?.group === "B") return entry.group;
+  const key = normalizeTeamKey(entry?.teamName);
+  if (!key) return "";
+  const list = Array.isArray(groups) && groups.length ? groups : DEFAULT_GROUPS;
+  for (let i = 0; i < list.length; i += 1) {
+    const group = list[i];
+    const code = group.code || (i === 0 ? "A" : i === 1 ? "B" : String.fromCharCode(65 + i));
+    if ((group.teams || []).some((team) => normalizeTeamKey(team) === key)) {
+      return code;
+    }
+  }
+  return "";
+}
+
+export function findEntryForTeam(teamName, entries = []) {
+  const key = normalizeTeamKey(teamName);
+  if (!key) return null;
+  const matches = entries.filter((entry) => normalizeTeamKey(entry?.teamName) === key);
+  if (!matches.length) return null;
+  if (matches.length === 1) return matches[0];
+  return [...matches].sort(
+    (a, b) =>
+      Number(b.paymentStatus === "verified") - Number(a.paymentStatus === "verified") ||
+      Number(b.points || 0) - Number(a.points || 0) ||
+      Number(b.kills || 0) - Number(a.kills || 0),
+  )[0];
+}
+
 export function defaultSettings() {
   return {
     heroBrand: "WIPEOUT",
@@ -79,6 +229,10 @@ export function defaultSettings() {
     pointsTableHiddenTitle: "POINTS TABLE WILL BE LIVE SOON",
     pointsTableHiddenMessage: "Live standings, Booyahs, and squad points will appear here once matches begin.",
     showPodium: true,
+    showGroups: true,
+    groupsTitle: "GROUP POOLS",
+    groups: DEFAULT_GROUPS.map((g) => ({ ...g, teams: [...g.teams] })),
+    matchCount: 5,
     regTitle: "CLAIM YOUR DROP",
     contactTitle: "CONTACT US",
     contacts: DEFAULT_CONTACTS,
@@ -169,6 +323,10 @@ export function normalizeSettings(saved) {
     pointsTableHiddenTitle: String(saved.pointsTableHiddenTitle || base.pointsTableHiddenTitle),
     pointsTableHiddenMessage: String(saved.pointsTableHiddenMessage ?? base.pointsTableHiddenMessage),
     showPodium: saved.showPodium !== false,
+    showGroups: saved.showGroups !== false,
+    groupsTitle: String(saved.groupsTitle || base.groupsTitle),
+    groups: normalizeGroups(saved.groups),
+    matchCount: clamp(saved.matchCount ?? base.matchCount, 1, 12),
     regTitle: String(saved.regTitle || base.regTitle),
     contactTitle: String(saved.contactTitle || base.contactTitle),
     contacts:
@@ -247,6 +405,9 @@ export function writeEntries(entries) {
 }
 
 function dbRowToEntry(row) {
+  const extras = row.extras && typeof row.extras === "object" ? row.extras : {};
+  const hasExtraPos = extras.__position !== undefined && extras.__position !== null;
+  const position = hasExtraPos ? Number(extras.__position || 0) : Number(row.position || 0);
   return normalizeEntry({
     id: row.id,
     submittedAt: row.submitted_at,
@@ -256,14 +417,14 @@ function dbRowToEntry(row) {
     iglIgn: row.igl_ign,
     contact: row.contact,
     players: Array.isArray(row.players) ? row.players : [],
-    extras: row.extras && typeof row.extras === "object" ? row.extras : {},
+    extras,
     paymentScreenshotName: row.payment_screenshot_name || "",
     paymentScreenshotDataUrl: row.payment_screenshot_url || "",
     paymentStatus: row.payment_status || "pending",
     slotLabel: row.slot_label || "",
     kills: Number(row.kills || 0),
     booyahs: Number(row.booyahs || 0),
-    position: Number(row.position || 0),
+    position,
     points: Number(row.points || 0),
   });
 }
@@ -334,6 +495,7 @@ export async function createCloudEntry(entry, screenshotFile = null) {
     }
   }
 
+  const nextPosition = Number(entry.position || 0);
   const row = {
     id: entry.id,
     team_name: entry.teamName,
@@ -342,20 +504,20 @@ export async function createCloudEntry(entry, screenshotFile = null) {
     igl_ign: entry.iglIgn || "",
     contact: entry.contact || "",
     players: entry.players || [],
-    extras: entry.extras || {},
+    extras: { ...(entry.extras && typeof entry.extras === "object" ? entry.extras : {}), __position: nextPosition },
     payment_screenshot_name: entry.paymentScreenshotName || "",
     payment_screenshot_url: screenshotUrl,
     payment_status: entry.paymentStatus || "pending",
     slot_label: entry.slotLabel || "",
     kills: Number(entry.kills || 0),
     booyahs: Number(entry.booyahs || 0),
-    position: Number(entry.position || 0),
+    position: nextPosition,
     points: Number(entry.points || 0),
     submitted_at: entry.submittedAt || new Date().toISOString(),
   };
 
   let { data, error } = await supabase.from("wipeout_registrations").insert(row).select("*").maybeSingle();
-  // Fallback if `position` column has not yet been added in older live DB
+  // Fallback if `position` column has not yet been added in older live DB (extras.__position still persists it)
   if (error && String(error.message || "").includes("position")) {
     const { position: _ignored, ...rowWithoutPos } = row;
     ({ data, error } = await supabase.from("wipeout_registrations").insert(rowWithoutPos).select("*").maybeSingle());
@@ -371,7 +533,7 @@ export async function createCloudEntry(entry, screenshotFile = null) {
   };
 }
 
-export async function updateCloudEntry(id, changes) {
+export async function updateCloudEntry(id, changes, existingExtras = null) {
   const supabase = getSupabase();
   if (!supabase) return { ok: true, mode: "local", error: "" };
 
@@ -385,8 +547,29 @@ export async function updateCloudEntry(id, changes) {
   if ("slotLabel" in changes) patch.slot_label = changes.slotLabel;
   if ("kills" in changes) patch.kills = Number(changes.kills || 0);
   if ("booyahs" in changes) patch.booyahs = Number(changes.booyahs || 0);
-  if ("position" in changes) patch.position = Number(changes.position || 0);
   if ("points" in changes) patch.points = Number(changes.points || 0);
+
+  if ("position" in changes || "extras" in changes) {
+    let baseExtras = existingExtras && typeof existingExtras === "object" ? existingExtras : null;
+    if (!baseExtras) {
+      const { data: existingRow } = await supabase
+        .from("wipeout_registrations")
+        .select("extras")
+        .eq("id", id)
+        .maybeSingle();
+      baseExtras = existingRow?.extras && typeof existingRow.extras === "object" ? existingRow.extras : {};
+    }
+    const mergedExtras = {
+      ...baseExtras,
+      ...(changes.extras && typeof changes.extras === "object" ? changes.extras : {}),
+    };
+    if ("position" in changes) {
+      const posVal = Math.max(0, Math.trunc(Number(changes.position) || 0));
+      patch.position = posVal;
+      mergedExtras.__position = posVal;
+    }
+    patch.extras = mergedExtras;
+  }
 
   let { error } = await supabase.from("wipeout_registrations").update(patch).eq("id", id);
   if (error && String(error.message || "").includes("position") && "position" in patch) {
@@ -498,4 +681,78 @@ export function sortedEntries(entries) {
       Number(b.kills || 0) - Number(a.kills || 0) ||
       String(a.teamName).localeCompare(String(b.teamName)),
   );
+}
+
+export function emptyMatchScore() {
+  return { position: 0, kills: 0, booyahs: 0, points: 0 };
+}
+
+function normalizeMatchScore(raw) {
+  if (!raw || typeof raw !== "object") return emptyMatchScore();
+  return {
+    position: Math.max(0, Math.trunc(Number(raw.position || 0))),
+    kills: Math.max(0, Math.trunc(Number(raw.kills || 0))),
+    booyahs: Math.max(0, Math.trunc(Number(raw.booyahs || 0))),
+    points: Math.max(0, Math.trunc(Number(raw.points || 0))),
+  };
+}
+
+export function getEntryMatches(entry, matchCount = 5) {
+  const count = clamp(matchCount, 1, 12);
+  const rawMatches = entry?.extras?.__matches;
+  const hasSavedMatches =
+    rawMatches && typeof rawMatches === "object" && !Array.isArray(rawMatches) && Object.keys(rawMatches).length > 0;
+
+  const result = {};
+  if (hasSavedMatches) {
+    const allKeys = new Set([
+      ...Object.keys(rawMatches),
+      ...Array.from({ length: count }, (_, idx) => `m${idx + 1}`),
+    ]);
+    for (const key of allKeys) {
+      result[key] = normalizeMatchScore(rawMatches[key]);
+    }
+    return result;
+  }
+
+  // Legacy entry before multi-match tracking: preserve existing totals in Match 1
+  const hasLegacyStats =
+    Number(entry?.points || 0) > 0 ||
+    Number(entry?.kills || 0) > 0 ||
+    Number(entry?.booyahs || 0) > 0 ||
+    Number(entry?.position || 0) > 0;
+
+  for (let i = 1; i <= count; i += 1) {
+    const key = `m${i}`;
+    result[key] =
+      i === 1 && hasLegacyStats
+        ? normalizeMatchScore({
+            position: entry?.position || 0,
+            kills: entry?.kills || 0,
+            booyahs: entry?.booyahs || 0,
+            points: entry?.points || 0,
+          })
+        : emptyMatchScore();
+  }
+  return result;
+}
+
+export function summarizeMatches(matchesMap, matchCount = 5) {
+  const count = clamp(matchCount, 1, 12);
+  let kills = 0;
+  let booyahs = 0;
+  let points = 0;
+  let position = 0;
+
+  for (let i = 1; i <= count; i += 1) {
+    const m = normalizeMatchScore(matchesMap?.[`m${i}`]);
+    kills += m.kills;
+    booyahs += m.booyahs;
+    points += m.points;
+    if (m.position > 0) {
+      position = m.position;
+    }
+  }
+
+  return { kills, booyahs, points, position };
 }
